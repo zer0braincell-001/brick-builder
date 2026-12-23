@@ -7,7 +7,7 @@ import * as W from './world.js';
 import { plan, pose as poseAt } from './motion.js';
 import { searchSets, setFiles, fileKey, OMR_MEDIA } from './omrsearch.js';
 import { OMR_RELAY } from './config.js';
-import { viewOf, geoAt, onLighter, BELOW } from './lod.js';
+import { viewOf, geoAt, onLighter } from './lod.js';
 
 const $ = id => document.getElementById(id), view = $('view'), bricks = W.bricks;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -109,14 +109,14 @@ function moveTo(b, M) {
 const tmpC = new THREE.Vector3(), fr = new THREE.Frustum(), vp = new THREE.Matrix4(), lv = [], cnt = [0, 0, 0, 0], sig = [0, 0, 0, 0];
 function fill3D(low, ratio) {
   camera.updateMatrixWorld(); fr.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  const P = fr.planes, E = camera.matrixWorldInverse.elements, K = view.clientHeight * ratio / Math.tan(camera.fov * Math.PI / 360) / (1 + low * .8);
+  const P = fr.planes, E = camera.matrixWorldInverse.elements, K = view.clientHeight * ratio / Math.tan(camera.fov * Math.PI / 360) / 2;
   for (const p of pools.values()) {
-    const L = p.list, r = p.r; cnt.fill(0); sig.fill(7);
+    const L = p.list, r = p.r, e = p.view.err; cnt.fill(0); sig.fill(7);
     for (let i = 0; i < L.length; i++) {
       const { x, y, z } = L[i].seen; let l = 0; lv[i] = -1;
       while (l < 5 && P[l].normal.x * x + P[l].normal.y * y + P[l].normal.z * z + P[l].constant > -r) l++; if (l < 5) continue;
-      const px = r * K / Math.max(1, -(E[2] * x + E[6] * y + E[10] * z + E[14]) - r); if (px < 1.2) continue;
-      l = 0; while (l < 3 && px < BELOW[l + 1]) l++; lv[i] = l; cnt[l]++; sig[l] = Math.imul(sig[l], 31) + i | 0;
+      const s = K / Math.max(1, -(E[2] * x + E[6] * y + E[10] * z + E[14]) - r); if (r * s < .6) continue;      // pixels per unit, at its nearest
+      l = 0; while (l < 3 && e[l + 1] * s < 1.1 + low * .9) l++; lv[i] = l; cnt[l]++; sig[l] = Math.imul(sig[l], 31) + i | 0;
     }
     for (let l = 0; l < 4; l++) {
       let o = p.at[l]; const n = cnt[l]; if (!n) { if (o) { o.mesh.visible = false; if (o.lines) o.lines.visible = false; } continue; }

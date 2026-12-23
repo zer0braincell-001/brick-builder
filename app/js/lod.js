@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { MeshoptSimplifier as S } from '../vendor/meshopt_simplifier.js';
 
 // Level 1 keeps the corners' own directions, so it shades like the full part. Levels 2 and 3 don't, and are shaded flat.
-/** Allowed deviation per level, as a share of the part's size, and the size on screen (px) under which it is used. */
-const ERR = [0, .012, .035, .08]; export const BELOW = [Infinity, 100, 36, 15];
+/** Allowed deviation per level in LDraw units (a stud is 4 high), but never much of a small part. A level is used while that is about a pixel on screen. */
+const ERR = [0, .45, 1.3, 3.6], MOST = [0, .02, .05, .09];
 const views = new WeakMap(), queue = []; let ready = false, busy = false, wake = () => {};
 export const onLighter = f => { wake = f; };
 S.ready.then(() => { ready = S.supported; run(); }, () => {});
@@ -25,7 +25,7 @@ export function viewOf(part) {
   from.forEach((i, j) => { for (let k = 0; k < 3; k++) { p[j * 3 + k] = P[i * 3 + k]; m[j * 3 + k] = N[i * 3 + k]; } f[j] = F[i]; });
   const A = { position: attr(p, 3), normal: attr(m, 3), fix: new THREE.BufferAttribute(new Uint8Array(f.buffer), 4, true) };
   const size = part.box.getSize(new THREE.Vector3()).length() || 1;
-  const geo = ix => { const g = new THREE.BufferGeometry(); for (const k in A) g.setAttribute(k, A[k]); g.setIndex(attr(n < 65536 ? new Uint16Array(ix) : ix, 1)); g.boundingBox = part.geo.boundingBox; g.boundingSphere = part.geo.boundingSphere; return g; };
+  const err = ERR.map((e, l) => Math.min(e, size * MOST[l])), geo = ix => { const g = new THREE.BufferGeometry(); for (const k in A) g.setAttribute(k, A[k]); g.setIndex(attr(n < 65536 ? new Uint16Array(ix) : ix, 1)); g.boundingBox = part.geo.boundingBox; g.boundingSphere = part.geo.boundingSphere; return g; };
   // edges: each once, longest first
   const E = part.edges, seen = new Set(), len = []; const r = x => Math.round(x * 20);
   for (let i = 0; i < E.length; i += 6) {
@@ -34,13 +34,13 @@ export function viewOf(part) {
   }
   len.sort((a, b) => b[0] - a[0]); const e = new Float32Array(len.length * 6); len.forEach(([, i], j) => e.set(E.subarray(i, i + 6), j * 6));
   const upTo = t => { let c = len.findIndex(x => x[0] < t); return (c < 0 ? len.length : c) * 2; };
-  v = { part, geo: [geo(idx)], edge: attr(e, 3), cut: [len.length * 2, upTo(size * .016), upTo(size * .05), 0], make: geo, idx, pos: p };
+  v = { part, geo: [geo(idx)], edge: attr(e, 3), err, cut: [len.length * 2, upTo(err[1] * 1.6), upTo(err[2] * 1.6), upTo(50)], make: geo, idx, pos: p };
   views.set(part, v); if (part.tris > 24) { queue.push(v); run(); } return v;
 }
 function run() {      // lighter versions are made between frames
   if (!ready || busy || !queue.length) return; busy = true;
   setTimeout(function go() {
-    const t = performance.now(); while (queue.length && performance.now() - t < 7) { const v = queue.shift(); let ix = v.idx; for (let l = 1; l < 4; l++) { ix = S.simplify(v.idx, v.pos, 3, 0, ERR[l], l > 1 ? ['Prune', 'Permissive'] : ['Prune'])[0]; if (ix.length < 36) ix = v.geo[l - 1].index.array; v.geo[l] = v.make(new Uint32Array(ix)); } v.idx = v.pos = null; }
+    const t = performance.now(); while (queue.length && performance.now() - t < 7) { const v = queue.shift(); let ix = v.idx; for (let l = 1; l < 4; l++) { ix = S.simplify(v.idx, v.pos, 3, 0, v.err[l], l > 1 ? ['Prune', 'Permissive', 'ErrorAbsolute'] : ['Prune', 'ErrorAbsolute'])[0]; if (ix.length < 36) ix = v.geo[l - 1].index.array; v.geo[l] = v.make(new Uint32Array(ix)); } v.idx = v.pos = null; }
     if (queue.length) setTimeout(go, 4); else { busy = false; wake(); }
   });
 }
