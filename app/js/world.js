@@ -315,8 +315,9 @@ export function parseLDR(text) {
       if (v.length < 12 || v.some(x => !Number.isFinite(x))) continue;
       const m = new THREE.Matrix4().set(v[3], v[4], v[5], v[0], v[6], v[7], v[8], v[1], v[9], v[10], v[11], v[2], 0, 0, 0, 1).premultiply(M);
       const c = +s[1] === 16 ? col : +s[1];
-      if (files.has(name)) { walk(files.get(name), m, c, depth + 1); continue; }
-      const id = resolveId(name);
+      // Some files carry copies of the library parts they use: take those from our own library instead of their raw shapes.
+      const id = files.has(name) && !name.endsWith('.dat') ? null : resolveId(name);
+      if (!id && files.has(name) && (!name.endsWith('.dat') || files.get(name).some(l => resolveId(l.split(/\s+/).slice(14).join(' '))))) { walk(files.get(name), m, c, depth + 1); continue; }
       if (!id || Math.abs(m.determinant()) < 1e-3) { missing.set(name, (missing.get(name) || 0) + 1); continue; }
       out.push({ id, col: c, m, step });
     }

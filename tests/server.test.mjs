@@ -13,6 +13,7 @@ const row = (id, n) => `<tr wire:key="x.table.records.${id}" class="fi-ta-row"> 
 const list = p => `<table><tbody>${Array.from({ length: p === 3 ? 10 : 25 }, (_, i) => { const n = (p - 1) * 25 + i + 1; return row(n, 100 + n); }).join('\n')}</tbody></table><span>Showing <b>${p * 25 - 24}</b> to <b>${Math.min(60, p * 25)}</b> of <b>60</b> results</span>`;
 const tile = (id, n) => `<button type="button" wire:click="openModal(${id})" wire:key="model-tile-${id}"> <div class="b"> ${n} </div> <img class="p" src="https://library.ldraw.org/media/omr_models/${id}/a.png"> </button>`;
 const LDR = '0 FILE a.ldr\r\n1 4 0 -24 0 1 0 0 0 1 0 0 0 1 3001.dat\r\n0 STEP\r\n1 1 0 -48 0 1 0 0 0 1 0 0 0 1 3001.dat\r\n';
+const PARTS = '0 FILE 3001.dat\r\n0 Brick\r\n0 !LDRAW_ORG Part UPDATE 2004-03\r\n4 16 0 0 0 1 0 0 1 1 0 0 1 0\r\n0 FILE stud.dat\r\n0 !LDRAW_ORG 48_Primitive UPDATE\r\n0 FILE 243c02.dat\r\n0 !LDRAW_ORG Shortcut\r\n', KEPT = LDR + '0 FILE 243c02.dat\r\n0 !LDRAW_ORG Shortcut\r\n';      // library copies the viewer adds
 const data = t => 'data:text/plain;base64,' + Buffer.from(t).toString('base64');
 let up, srv, dir, url, hits = {};
 before(async () => {
@@ -20,7 +21,7 @@ before(async () => {
     hits[q.url] = (hits[q.url] || 0) + 1; const u = new URL(q.url, 'http://x'); let m;
     if (u.pathname === '/omr/sets') return r.end(list(+u.searchParams.get('page')));
     if (m = u.pathname.match(/^\/omr\/sets\/(\d+)$/)) return m[1] === '9' ? (r.statusCode = 404, r.end()) : r.end(m[1] === '1' ? tile(11, 'Main Model') + tile(12, 'Coach') : tile(+m[1], 'Main Model'));
-    if (u.pathname.startsWith('/webgl/omr/')) return r.end(JSON.stringify({ '101-1.mpd': data(LDR), 'ldconfig.ldr': data('0 x') })); r.statusCode = 404; r.end();
+    if (u.pathname.startsWith('/webgl/omr/')) return r.end(JSON.stringify({ '101-1.mpd': data(LDR + PARTS), 'ldconfig.ldr': data('0 x') })); r.statusCode = 404; r.end();
   }); await new Promise(o => up.listen(0, '127.0.0.1', o));
   dir = await mkdtemp(join(tmpdir(), 'bata-')); ({ server: srv } = await makeServer({ dir, base: 'http://127.0.0.1:' + up.address().port, gap: 1 }));
   await new Promise(o => srv.listen(0, '127.0.0.1', o)); url = 'http://127.0.0.1:' + srv.address().port;
@@ -38,7 +39,7 @@ test('builds the index, then searches it', async () => {
   const [, r] = await get('/api/omr/search?q=103'); assert.equal(r.sets[0].number, '103-1'); const [, t] = await get('/api/omr/search?theme=Space'); assert.equal(t.found, 30); assert.deepEqual(t.themes, ['Space', 'Town']);
 });
 test('fetches each model once and keeps it', async () => {
-  const [, s] = await get('/api/omr/set/1'); assert.equal(s.models.length, 2); for (let i = 0; i < 2; i++) { const [c, m] = await get('/api/omr/model/11'); assert.equal(c, 200); assert.equal(m.text, LDR); } assert.equal(hits['/webgl/omr/11'], 1);
+  const [, s] = await get('/api/omr/set/1'); assert.equal(s.models.length, 2); for (let i = 0; i < 2; i++) { const [c, m] = await get('/api/omr/model/11'); assert.equal(c, 200); assert.equal(m.text, KEPT); } assert.equal(hits['/webgl/omr/11'], 1);
   assert.equal((await get('/api/omr/set/9'))[0], 502);
 });
 test('stays local and inside the app folder', async () => {

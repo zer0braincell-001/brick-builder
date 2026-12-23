@@ -51,13 +51,14 @@ export async function loadCatalog() {
   for (const [code, name, hex, edge, alpha, finish] of cat.colors) lib.colors.set(code, { code, name, hex: '#' + hex, rgb: new THREE.Color('#' + hex), edge: new THREE.Color(/^[0-9a-f]{6}$/i.test(edge) ? '#' + edge : '#333333'), alpha: alpha / 255, finish });
 }
 export function resolveId(name) {
-  let id = name.toLowerCase().replace(/\.dat$/, '');
+  let id = name.toLowerCase().replace(/\.dat$/, '').replace(/^.* - /, '');      // "42082 - 18575.dat": a copy packed with the model
   for (let i = 0; i < 6; i++) {
     if (lib.parts.has(id)) return id;
     if (lib.alias[id]) { id = lib.alias[id]; continue; }
     const base = id.replace(/(p[0-9a-z]{1,4}|d[0-9a-z]{2})$/, '');   // printed version -> plain mould
     if (base !== id && base) { id = base; continue; }
     for (const s of 'abc') if (lib.parts.has(id + s)) return id + s;
+    if (/\d[a-d]$/.test(id)) { id = id.slice(0, -1); continue; }      // newer releases add a variant letter: 3023b was 3023
     return null;
   }
   return null;

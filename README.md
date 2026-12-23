@@ -10,6 +10,8 @@ Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang per
 npm start
 ```
 
+Di Windows, cukup klik dua kali `start.cmd`. Jendela hitamnya jangan ditutup selama aplikasinya dipakai.
+
 Buka http://localhost:5178. Kalau port itu terpakai: `PORT=5180 npm start` (di PowerShell: `$env:PORT=5180; npm start`).
 
 ## Mengambil set resmi
@@ -18,7 +20,7 @@ Buka http://localhost:5178. Kalau port itu terpakai: `PORT=5180 npm start` (di P
 2. Cari nama, nomor, atau tahun, lalu klik **Ambil**.
 3. Setnya masuk ke **Koleksi saya**, siap dirakit atau dibuka.
 
-Saat pertama kali dijalankan, server menyusun daftar sekitar 1.500 set. Ini makan waktu kira-kira satu menit karena halamannya dibaca pelan-pelan supaya tidak membebani situs LDraw. Daftar disimpan di `.cache/` dan diperbarui seminggu sekali. Setiap model juga cukup diunduh sekali.
+Saat pertama kali dijalankan, server menyusun daftar sekitar 1.500 set. Ini makan waktu kira-kira satu menit karena halamannya dibaca pelan-pelan supaya tidak membebani situs LDraw. Daftar disimpan di `.cache/` dan diperbarui seminggu sekali. Setiap model juga cukup diunduh sekali. Untuk memaksa pembaruan, buka http://localhost:5178/api/omr/refresh.
 
 OMR tidak punya API publik. Server membaca halaman daftarnya dan mengambil model dari alamat yang dipakai penampil 3D situs itu, jadi bagian ini bisa rusak kalau situsnya berubah. Pembacanya ada di `omr.mjs`.
 
