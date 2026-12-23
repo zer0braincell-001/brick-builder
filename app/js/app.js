@@ -5,7 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { lib, loadCatalog, getPart, partNow, bvhOf } from './library.js';
 import * as W from './world.js';
 import { plan, pose as poseAt } from './motion.js';
-import { searchSets } from './omrsearch.js';
+import { searchSets, setFiles, fileKey, slim, OMR_MEDIA } from './omrsearch.js';
+import { OMR_RELAY } from './config.js';
 
 const $ = id => document.getElementById(id), view = $('view'), bricks = W.bricks;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -541,18 +542,20 @@ const shelfAll = () => shelf('readonly', s => s.getAll()).catch(() => [...memory
 const shelfGet = n => shelf('readonly', s => s.get(n)).catch(() => memory.get(n));
 const shelfPut = async x => { memory.set(x.name, x); try { await shelf('readwrite', s => s.put(x)); return true; } catch { return false; } };
 const shelfDel = n => { memory.delete(n); return shelf('readwrite', s => s.delete(n)).catch(() => {}); };
+let omrSets = null;      // the stored OMR list, when there is no local server
 async function addText(name, text, img = null, omr = null) {
   const { list } = W.parseLDR(text); if (!list.length) throw new Error('kosong'); const old = await shelfGet(name);
   const x = { name, text, n: list.length, steps: new Set(list.map(b => b.step)).size, img: img ?? (old?.text === text ? old.img : null), omr }; return { x, kept: await shelfPut(x) };
 }
 async function addFiles(files) {
   const good = []; let bad = 0, kept = true;
-  for (const f of files) { try { const a = await addText(f.name.replace(/\.(ldr|mpd|dat|l3b|txt)$/i, ''), await f.text()); kept &&= a.kept; good.push(a.x); } catch { bad++; } }
+  for (const f of files) { try { const o = omrKnow(f.name), a = await addText(o?.name ?? f.name.replace(/\.(ldr|mpd|dat|l3b|txt)$/i, ''), o ? slim(await f.text()) : await f.text(), o?.img, o?.id); kept &&= a.kept; good.push(a.x); } catch { bad++; } }
   return { good, bad, kept };
 }
 async function readFiles(files) {
   files = [...files]; if (!files.length) return; toast(files.length > 1 ? `Membaca ${files.length} berkas…` : 'Membaca berkas…', 0); const { good, bad, kept } = await addFiles(files);
-  if (!good.length) { toast('Tidak ada part yang bisa dibaca di berkas itu'); return; }
+  if (!good.length) { if (omrNow) { $('toast').hidden = true; $('omrSay').textContent = 'Berkas itu tidak bisa dibaca.'; } else toast('Tidak ada part yang bisa dibaca di berkas itu'); return; }
+  if (omrNow) { $('toast').hidden = true; await omrDraw(); $('omrSay').textContent = `${good.length > 1 ? good.length + ' model masuk' : 'Masuk'} ke Koleksi saya.` + (bad ? ` ${bad} berkas tidak terbaca.` : ''); omrShow(); if (!good.some(x => x.omr === omrNow?.s.id)) { $('omrSay').textContent = `${good[0].name} masuk ke Koleksi saya, tapi itu bukan berkas set ini.`; } return; }
   if (files.length === 1) { $('dSet').close(); await openMine(good[0].name); } else { await showSets('saya'); toast(`${good.length} set masuk ke Koleksi saya` + (bad ? `, ${bad} berkas tidak terbaca` : ''), 4500); }
   if (!kept) toast('Browser ini tidak mengizinkan penyimpanan, jadi koleksinya hilang saat halaman ditutup', 5000);
 }
@@ -714,31 +717,55 @@ const setFilter = t => { for (const b of $('tags').children) b.ariaPressed = b.d
 $('addMine').onclick = () => $('open').click();
 $('tags').addEventListener('click', e => { if (e.target.dataset.t) setFilter(e.target.dataset.t); });
 // ---- official sets from the LDraw OMR: through the local server, or on static hosting from a stored list plus the OMR's own download page ----
-let omrT, omrFrom = 0, omrRun = 0, omrSets = null; const api = async p => { if (omrSets) return p === 'status' ? { count: omrSets.length, updated: 1 } : (q => searchSets(omrSets, q.get('q'), q.get('theme'), +q.get('from')))(new URLSearchParams(p.slice(p.indexOf('?')))); const r = await fetch('api/omr/' + p), d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+let omrT, omrFrom = 0, omrRun = 0; const api = async p => { if (omrSets) return p === 'status' ? { count: omrSets.length, updated: 1 } : (q => searchSets(omrSets, q.get('q'), q.get('theme'), +q.get('from')))(new URLSearchParams(p.slice(p.indexOf('?')))); const r = await fetch('api/omr/' + p), d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
 (async () => {
-  try { if (!LOCAL) throw 0; await api('status'); } catch { const r = await fetch('data/omr.json'); if (!r.ok) return; omrSets = (await r.json()).sets; $('omrHow').hidden = false; }
+  try { if (!LOCAL) throw 0; await api('status'); } catch { const r = await fetch('data/omr.json'); if (!r.ok) return; omrSets = (await r.json()).sets; }
   $('tags').querySelector('[data-t=omr]').hidden = false;
 })().catch(() => {});
-$('omrList').addEventListener('error', e => { if (e.target.tagName === 'IMG') { const d = document.createElement('div'); d.className = 'noimg'; d.textContent = 'Tanpa gambar'; e.target.replaceWith(d); } }, true);
+for (const box of ['omrList', 'omrPics']) $(box).addEventListener('error', e => { if (e.target.tagName === 'IMG') { const d = document.createElement('div'); d.className = 'noimg'; d.textContent = 'Tanpa gambar'; e.target.replaceWith(d); } }, true);
 async function omrShow(more) {
   const run = ++omrRun; clearTimeout(omrT); if (!more) omrFrom = 0;
   try {
     const [st, have] = await Promise.all([api('status'), shelfAll()]), got = { has: s => have.some(x => x.omr === s.id || x.name === s.number || x.name.startsWith(s.number + ' ')) }, r = await api('search?' + new URLSearchParams({ q: $('omrQ').value, theme: $('omrTheme').value, from: omrFrom })); if (run !== omrRun) return;
     $('omrStat').textContent = st.error ? `Daftar gagal diperbarui: ${st.error}` : st.loading && !st.updated ? `Menyusun daftar set, ${st.count.toLocaleString('id')} dari ${(st.total || 0).toLocaleString('id')}. Yang sudah masuk bisa dicari.` : `${r.found.toLocaleString('id')} set ditemukan dari ${st.count.toLocaleString('id')}`;
     const keep = $('omrTheme').value; $('omrTheme').innerHTML = '<option value="">Semua tema</option>' + r.themes.map(t => `<option${t === keep ? ' selected' : ''}>${esc(t)}</option>`).join('');
-    const html = r.sets.map(s => `<article>${s.img?.startsWith('https://library.ldraw.org/') ? `<img src="${esc(s.img)}" alt="" loading="lazy">` : '<div class="noimg">Tanpa gambar</div>'}<div><h3>${esc(s.name)}</h3><small>${esc(s.number)}${s.year ? ', ' + s.year : ''}, ${esc(s.theme)}${s.models > 1 ? `, ${s.models} model` : ''}</small></div>${omrSets && !got.has(s) ? `<a class="go" href="https://library.ldraw.org/omr/sets/${+s.id}" target="_blank" rel="noopener">Buka di OMR</a>` : `<button class="${got.has(s) ? 'f' : 'go'}" data-omr="${s.id}" data-name="${esc(s.number + ' - ' + s.name)}">${got.has(s) ? 'Ada di koleksi' : 'Ambil'}</button>`}</article>`).join('');
+    for (const s of r.sets) omrSeen.set(s.id, s);
+    const html = r.sets.map(s => `<article><button class="pic" data-omr="${+s.id}" tabindex="-1" aria-hidden="true">${s.img?.startsWith('https://library.ldraw.org/') ? `<img src="${esc(s.img)}" alt="" loading="lazy">` : '<div class="noimg">Tanpa gambar</div>'}</button><div><h3>${esc(s.name)}</h3><small>${esc(s.number)}${s.year ? ', ' + s.year : ''}, ${esc(s.theme)}${s.models > 1 ? `, ${s.models} model` : ''}</small></div><button class="${got.has(s) ? 'f' : 'go'}" data-omr="${+s.id}" aria-label="Lihat ${esc(s.name)}">${got.has(s) ? 'Di koleksi' : 'Lihat'}</button></article>`).join('');
     if (more) $('omrList').insertAdjacentHTML('beforeend', html); else $('omrList').innerHTML = html; omrFrom += r.sets.length; $('omrMore').hidden = omrFrom >= r.found;
     if (st.loading && !more) omrT = setTimeout(() => { if (!$('omr').hidden && $('dSet').open && $('dSet').scrollTop < 300) omrShow(); }, 3000);
   } catch (e) { $('omrStat').textContent = 'Konektor OMR tidak menjawab: ' + e.message; }
 }
 let omrQT; $('omrQ').addEventListener('input', () => { clearTimeout(omrQT); omrQT = setTimeout(omrShow, 200); }); $('omrTheme').addEventListener('change', () => omrShow()); $('omrMore').onclick = () => omrShow(true);
-$('omrList').addEventListener('click', async e => {
-  const b = e.target.closest('[data-omr]'); if (!b || b.disabled) return; if (b.classList.contains('f')) { setFilter('saya'); return; } b.disabled = true; b.textContent = 'Mengambil…';
-  try {
-    const { models } = await api('set/' + b.dataset.omr); for (const m of models) { const f = await api('model/' + m.id), name = models.length > 1 ? `${b.dataset.name} - ${m.name}` : b.dataset.name; await addText(name, f.text, null, +b.dataset.omr); }
-    b.textContent = 'Ada di koleksi'; b.className = 'f'; await showSets('omr', true); toast(`${b.dataset.name} masuk ke Koleksi saya`);
-  } catch (x) { b.textContent = 'Coba lagi'; toast('Gagal mengambil: ' + x.message, 5000); } b.disabled = false;
+$('omrList').addEventListener('click', e => { const b = e.target.closest('[data-omr]'); if (b) omrOpen(omrSeen.get(+b.dataset.omr)); });
+// Preview of one official set. Importing needs the local server or the relay; without either, the file is downloaded and handed back.
+const omrSeen = new Map(), omrDirect = () => !omrSets || !!OMR_RELAY; let omrNow = null;
+const omrName = (s, files, m) => `${s.number} - ${s.name}` + (files.length > 1 ? ` - ${m.name}` : ''), omrPic = m => m.key && OMR_MEDIA + m.key + '.png';
+async function omrOpen(s, say = '') {
+  omrNow = { s, files: [] }; const now = omrNow; $('tOmr').textContent = s.name; $('omrMeta').textContent = [s.number, s.year, s.theme].filter(Boolean).join(', '); $('omrSay').textContent = say; $('omrDo').innerHTML = $('omrPics').innerHTML = '';
+  $('omrSrc').innerHTML = `Model dari <a href="https://library.ldraw.org/omr/sets/${+s.id}" target="_blank" rel="noopener">LDraw OMR</a>. Nama pembuat dan lisensinya tertulis di berkasnya.`; if (!$('dOmr').open) $('dOmr').showModal();
+  try { now.files = omrSets ? setFiles(s) : (await api('set/' + s.id)).models.map(m => ({ ...m, key: fileKey(m.img) })); } catch (e) { $('omrSay').textContent = 'Daftar model gagal dimuat: ' + e.message; return; }
+  if (now === omrNow) await omrDraw();
+}
+async function omrDraw(failed) {
+  const { s, files } = omrNow, have = new Map((await shelfAll()).map(x => [x.name, x])), own = m => [omrName(s, files, m), m.key?.split('/')[1]].find(n => have.has(n)), left = files.filter(m => !own(m)), hand = !omrDirect() || failed;
+  $('omrDo').innerHTML = !left.length ? '' : hand ? `${left.length === 1 ? `<a class="go" href="${esc(OMR_MEDIA + left[0].key + '.mpd')}">1. Unduh berkas</a>` : ''}<button class="${left.length === 1 ? 'f' : 'go'}" data-pick>${left.length === 1 ? '2. Masukkan berkasnya' : 'Masukkan berkasnya'}</button>` : `<button class="go" data-get>${left.length > 1 ? `Impor ${left.length} model` : 'Impor'}</button>`;
+  if (hand && left.length && !failed) $('omrSay').textContent = left.length > 1 ? 'Unduh model yang kamu mau, lalu masukkan berkasnya. Bisa juga ditarik ke sini.' : 'Setelah terunduh, pilih berkasnya atau tarik ke sini.';
+  $('omrPics').innerHTML = files.map(m => { const n = own(m), pic = omrPic(m); return `<div>${pic ? `<img src="${esc(pic)}" alt="Gambar ${esc(m.name)}">` : '<div class="noimg">Tanpa gambar</div>'}${files.length > 1 ? `<h3>${esc(m.name)}</h3>` : '<h3></h3>'}<div class="r">${n ? `<button class="go" data-g="${esc(n)}">Rakit</button><button class="f" data-o="${esc(n)}">Buka jadi</button>` : hand && left.length > 1 ? `<a class="f" href="${esc(OMR_MEDIA + m.key + '.mpd')}">Unduh</a>` : ''}</div></div>`; }).join('');
+}
+$('dOmr').addEventListener('click', async e => {
+  const t = e.target, { g, o } = t.dataset; if (g || o) { $('dOmr').close(); $('dSet').close(); openMine(g || o, !!g); return; } if ('pick' in t.dataset) { $('open').click(); return; } if (!('get' in t.dataset)) return;
+  const now = omrNow, { s, files } = now, have = new Set((await shelfAll()).map(x => x.name)); t.disabled = true; let bad = null, kept = true, n = 0;
+  for (const m of files) { const name = omrName(s, files, m); if (have.has(name)) continue; if (now === omrNow) $('omrSay').textContent = `Mengambil ${files.length > 1 ? m.name : 'model'}…`;
+    try { const text = omrSets ? await fetch(`${OMR_RELAY}/${m.key}.mpd`, { signal: AbortSignal.timeout(30000) }).then(r => { if (!r.ok) throw new Error('server menjawab ' + r.status); return r.text(); }) : (await api('model/' + m.id)).text; kept &&= (await addText(name, slim(text), omrPic(m), s.id)).kept; n++; } catch (x) { bad = x; } }
+  if (n) omrShow(); if (now !== omrNow) return; await omrDraw(!!bad);
+  $('omrSay').textContent = bad ? `Gagal diambil otomatis (${bad.message}). Unduh berkasnya, lalu masukkan sendiri.` : kept ? 'Masuk ke Koleksi saya.' : 'Masuk, tapi browser ini tidak mengizinkan penyimpanan, jadi hilang saat halaman ditutup.';
 });
+$('dOmr').addEventListener('close', () => { omrNow = null; });
+/** A file straight from the OMR keeps its own name, like 148-1.mpd or "148-1 (1).mpd": give it the set's name and picture. */
+function omrKnow(file) {
+  const base = file.replace(/\.mpd$/i, '').replace(/ \(\d+\)$/, ''), sets = omrNow ? [omrNow.s] : omrSets ?? [];
+  for (const s of sets) { const files = omrNow?.files.length ? omrNow.files : setFiles(s), m = files.find(m => m.key?.split('/')[1] === base); if (m) return { name: omrName(s, files, m), img: omrPic(m), id: s.id }; } return null;
+}
 $('cards').addEventListener('click', async e => {
   const { g, o, mg, mo, md } = e.target.dataset; if (md) { await shelfDel(md); showSets('saya'); return; } if (mg || mo) { $('dSet').close(); openMine(mg || mo, !!mg); return; } if (!g && !o) return; const s = (await getSets()).find(x => x.id === (g || o)); $('dSet').close();
   if (o) { load(s.ldr); return; }

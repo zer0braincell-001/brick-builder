@@ -4,7 +4,15 @@ Simulator rakit bata 3D di browser. Isinya 6.836 bentuk part dari pustaka LDraw,
 
 ## Menjalankan
 
-**Online:** nyalakan GitHub Pages (Settings, Pages, branch `main`, folder `/ (root)`). Aplikasinya langsung jalan tanpa server. Set resmi bisa dicari di sana, tapi berkasnya diunduh dari halaman OMR lalu ditarik ke aplikasi, karena situs OMR tidak mengizinkan situs lain mengambilnya langsung.
+**Online:** nyalakan GitHub Pages (Settings, Pages, branch `main`, folder `/ (root)`). Aplikasinya langsung jalan tanpa server. Set resmi bisa dicari dan dilihat di sana. Tanpa perantara, berkasnya diunduh dulu lalu dimasukkan sendiri, karena situs OMR tidak mengizinkan situs lain membacanya langsung. Untuk impor sekali klik, lihat bagian berikut.
+
+### Impor sekali klik di versi online
+
+Folder `worker/` berisi perantara kecil untuk Cloudflare Workers. Ia hanya meneruskan berkas model dari OMR.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zer0braincell-001/brick-builder/tree/main/worker)
+
+Setelah jadi, isi alamatnya di `app/js/config.js`. Kalau situsnya pindah alamat, ubah `ALLOWED` di `worker/wrangler.jsonc`.
 
 **Di komputer sendiri:** set resmi masuk dengan sekali klik. Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang perlu dipasang.
 
@@ -19,8 +27,8 @@ Buka http://localhost:5178. Kalau port itu terpakai: `PORT=5180 npm start` (di P
 ## Mengambil set resmi
 
 1. Klik **Set**, lalu **Set resmi (OMR)**.
-2. Cari nama, nomor, atau tahun, lalu klik **Ambil**.
-3. Setnya masuk ke **Koleksi saya**, siap dirakit atau dibuka.
+2. Cari nama, nomor, atau tahun, lalu klik **Lihat** untuk melihat gambarnya.
+3. Klik **Impor**. Setnya masuk ke **Koleksi saya**, siap dirakit atau dibuka.
 
 Saat pertama kali dijalankan, server menyusun daftar sekitar 1.500 set. Ini makan waktu kira-kira satu menit karena halamannya dibaca pelan-pelan supaya tidak membebani situs LDraw. Daftar disimpan di `.cache/` dan diperbarui seminggu sekali. Setiap model juga cukup diunduh sekali. Untuk memaksa pembaruan, buka http://localhost:5178/api/omr/refresh.
 
