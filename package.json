@@ -1,0 +1,12 @@
+{
+  "name": "lego-builder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulator rakit bata 3D di browser, dengan gir, pose, panduan langkah, dan pengambil set dari LDraw OMR.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/server.test.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

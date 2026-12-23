@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bengkel Bata</title>
+<meta name="claude:search" content="Bengkel Bata is a 3D brick-building simulator in the browser, similar to BrickLink Studio or LeoCAD. Pick from 6,836 real brick shapes, snap them together stud by stud, rotate, recolour, move and undo, then save or open LDraw .ldr files. White workspace, bright yellow toolbar, searchable part list on the left.">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/controls/OrbitControls.js":"./vendor/OrbitControls.js","three/addons/controls/TransformControls.js":"./vendor/TransformControls.js","three/addons/environments/RoomEnvironment.js":"./vendor/RoomEnvironment.js","three-mesh-bvh":"./vendor/three-mesh-bvh.js"}}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bar:#ffcf00;--on:#141414;--bg:light-dark(#ececea,#26272b);--panel:light-dark(#fff,#17181b);--ink:light-dark(#141414,#f3f3f0);--dim:light-dark(#5c5c5c,#a9a9a6);--line:light-dark(#dcdcd8,#34363b);--cell:light-dark(#f4f4f2,#212327);--red:#d3120f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Rubik,"Segoe UI",system-ui,sans-serif;overflow:hidden;display:grid;grid:auto minmax(0,1fr)/300px minmax(0,1fr)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;border-radius:8px;min-height:40px;padding:0 12px}
+:focus-visible{outline:3px solid #0a62d0;outline-offset:1px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{grid-column:1/-1;background:var(--bar);color:var(--on);display:flex;align-items:center;gap:2px;padding:6px 12px;overflow-x:auto;scrollbar-width:none}
+header h1{font-size:20px;font-weight:700;line-height:1.05;margin:0 14px 0 2px;white-space:nowrap;flex:none}
+header button{flex:none;font-weight:500}header button:hover{background:#0002}header button:disabled{opacity:.35;cursor:default}
+header button[aria-pressed=true]{background:var(--on);color:var(--bar)}
+header i{flex:1}header :focus-visible{outline-color:#141414}
+header select{flex:none;border:0;background:#0000;font-weight:500;min-height:40px;border-radius:8px;padding:0 6px;cursor:pointer;width:92px}header option{color:#141414;background:#fff}
+claude-header{--claude-color:#141414;--claude-background:transparent;flex:none}
+</style>
+<header>
+<button id="drawer" aria-label="Buka atau tutup daftar part" aria-pressed="false">Part</button>
+<h1>Bengkel Bata</h1>
+<button id="sets">Set</button><button id="guideBtn" title="Panduan langkah demi langkah untuk model ini">Panduan</button><button id="poseBtn" aria-pressed="false" title="P">Pose</button>
+<button id="undo" title="Ctrl+Z" disabled>Urungkan</button><button id="redo" title="Ctrl+Y" disabled>Ulangi</button>
+<button id="paint" aria-pressed="false" title="B">Cat</button>
+<button id="solid" aria-pressed="true" title="Tolak posisi yang menembus part lain">Anti-tembus</button>
+<i></i>
+<button id="bom">Daftar belanja</button>
+<select id="file" aria-label="Berkas"><option value="">Berkas</option><option value="new">Mulai kosong</option><option value="open">Buka .ldr / .mpd</option><option value="save">Simpan .ldr</option><option value="copy">Salin teks .ldr</option><option value="shot">Simpan foto</option></select>
+<button id="help">Bantuan</button>
+<claude-header></claude-header>
+</header>
+<style>
+#side{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#side .top{padding:12px 12px 8px;display:grid;gap:8px}
+#q{width:100%;height:44px;border-radius:10px;border:2px solid var(--line);background:var(--cell);padding:0 12px;font-size:16px}#q:focus{border-color:#0a62d0;outline:0}
+#grp{height:44px;border-radius:10px;border:2px solid var(--line);background:var(--cell);padding:0 8px;width:100%}
+#count{font-size:13px;color:var(--dim)}
+#list{overflow-y:auto;flex:1;padding:0 12px 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:start;grid-auto-rows:max-content}
+#list button{background:var(--cell);padding:4px 4px 6px;border-radius:10px;display:grid;justify-items:center;text-align:center;font-size:13px;line-height:1.2;min-height:112px;align-content:start;border:2px solid transparent;overflow:hidden}
+#list button:hover{border-color:var(--line)}#list button[aria-pressed=true]{border-color:var(--red)}
+#list canvas{width:100%;max-width:92px;aspect-ratio:1;display:block}
+#list span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+#more{grid-column:1/-1;height:1px}
+</style>
+<aside id="side" aria-label="Daftar part">
+<div class="top"><input id="q" type="search" placeholder="Cari: brick 2 x 4, roda, 3001" aria-label="Cari part" autocomplete="off"><select id="grp" aria-label="Kategori"></select><div id="count">Memuat katalog…</div></div>
+<div id="list"></div>
+</aside>
+<style>
+main{position:relative;min-height:0;overflow:hidden}
+#view{position:absolute;inset:0 0 var(--gb,0px);touch-action:none}#view:focus-visible{outline:2px solid var(--line);outline-offset:-2px}#view canvas{display:block}
+#stat{position:absolute;left:14px;top:12px;font-size:14px;background:var(--panel);border-radius:8px;padding:0 12px;min-height:36px}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:var(--panel);border-radius:10px;padding:9px 16px;max-width:88%;text-align:center;font-weight:500;pointer-events:none}
+#foot{position:absolute;left:12px;right:12px;bottom:12px;display:grid;gap:8px;justify-items:center;pointer-events:none}
+#foot>*{pointer-events:auto;background:var(--panel);border-radius:14px;box-shadow:0 2px 14px #0002;max-width:100%}
+#act{display:flex;gap:2px;padding:5px;overflow-x:auto;scrollbar-width:none;align-items:center}
+#act button{flex:none;white-space:nowrap;font-weight:500}#act button:hover{background:var(--cell)}
+#act kbd{font:inherit;font-size:13px;color:var(--dim);margin-left:5px}
+#act .go{background:var(--red);color:#fff}#act .go:hover{background:#b00d0a}#act select{flex:none;height:40px;border:0;background:var(--cell);border-radius:8px;padding:0 6px}
+#cols{display:flex;gap:4px;padding:8px;overflow-x:auto;scrollbar-width:thin;align-items:center}
+#cols button,#pal button{flex:none;width:32px;height:32px;min-height:0;padding:0;border-radius:50%;border:1px solid #0003;background:var(--c);position:relative}
+#cols button[aria-pressed=true],#pal button[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+#cols .all{width:auto;border-radius:8px;border:0;padding:0 12px;background:var(--cell);font-weight:500;height:36px}
+#run{position:absolute;right:14px;top:12px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+#run>*{border-radius:10px;font-weight:500}#runCtl{background:var(--panel);display:flex;align-items:center;gap:8px;padding:0 12px 0 0;box-shadow:0 2px 14px #0002}#rpm{width:110px;accent-color:var(--red)}
+#go{background:var(--red);color:#fff;padding:0 18px;min-height:44px}#go:hover{background:#b00d0a}
+#jc{position:absolute;right:14px;top:68px;width:250px;background:var(--panel);border-radius:14px;box-shadow:0 2px 14px #0002;padding:8px 12px 12px;display:grid;gap:6px;font-size:14px}
+#jc p{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}#jc b{font-weight:500}#jcX{min-height:36px;padding:0 10px;background:var(--cell)}
+#jcC{width:100%;aspect-ratio:1;background:#ececea;border-radius:10px;touch-action:none;cursor:pointer;display:block}
+#act .spin{display:flex;align-items:center;gap:8px;padding:0 10px;font-weight:500;white-space:nowrap;flex:none;background:var(--cell);border-radius:8px;min-height:40px}#spin{width:150px;accent-color:var(--red)}#spinV{width:42px;text-align:right}
+#guide,#pose{width:min(760px,100%);padding:12px 14px 14px;display:grid;gap:10px}
+#guide .r,#pose .r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#guide h2,#pose h2{font-size:18px;line-height:1.1;margin:0;flex:1 1 150px}
+#guide button,#pose button{background:var(--cell);font-weight:500;min-height:44px}#guide .go,#pose .go{background:var(--red);color:#fff}#guide button:disabled,#pose button:disabled{opacity:.4;cursor:default}
+#guide .seg,#pose .seg{display:flex;background:var(--cell);border-radius:8px}#guide .seg [aria-pressed=true],#pose .seg [aria-pressed=true]{background:var(--ink);color:var(--panel)}
+#pose kbd{font:inherit;font-size:13px;opacity:.65}#pose input,#pose select{height:44px;border:2px solid var(--line);border-radius:8px;background:var(--cell);padding:0 8px;font-size:16px}#deg{width:104px}#poseV{font-weight:700;min-width:74px;margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+#tray{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}#tray button{flex:none;width:104px;padding:4px 4px 6px;display:grid;justify-items:center;font-size:13px;line-height:1.2;border:2px solid transparent;align-content:start}
+#tray button[aria-pressed=true]{border-color:var(--red)}#tray canvas{width:64px;height:64px;background:#ececea;border-radius:8px;margin-bottom:3px}#tray b{font-size:15px}#tray span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
+#stepR{flex:1 1 120px;accent-color:var(--red);height:32px}
+@media(min-width:821px){#act{flex-wrap:wrap;justify-content:center}}
+@media(min-width:821px){body.guiding{grid-template-columns:minmax(0,1fr)}}body.guiding #side,body.guiding #cols,body.guiding #act,body.guiding #drawer{display:none}
+@media(max-width:820px){#run{top:56px;left:14px;right:auto;justify-content:flex-start}#toast{top:108px}#jc{width:172px;right:10px;top:56px}#tray button{width:92px}#tray canvas{width:52px;height:52px}}
+@media(pointer:coarse){#cols button,#pal button{width:40px;height:40px}#act kbd{display:none}}
+</style>
+<main>
+<div id="view" tabindex="0" aria-label="Area rakit 3D"></div>
+<button id="stat" title="Sorot part yang belum tersambung">Memuat…</button>
+<div id="run"><span id="runCtl" hidden><button id="flip">Balik arah</button><label for="rpm">Kecepatan</label><input id="rpm" type="range" min="10" max="240" step="10" value="60"></span><button id="go">Nyalakan</button></div>
+<div id="toast" role="status" hidden></div>
+<aside id="jc" hidden aria-label="Pilih sambungan"><p><b>Klik titik di part ini</b><button id="jcX">Batal</button></p><canvas id="jcC" width="460" height="460" aria-label="Part dengan titik sambungan"></canvas><p id="jcT" role="status"></p></aside>
+<div id="foot"><section id="guide" hidden aria-label="Panduan"></section><section id="pose" hidden aria-label="Mode pose"></section><div id="act" hidden></div><div id="cols"></div></div>
+</main>
+<style>
+dialog{border:0;border-radius:16px;background:var(--panel);color:var(--ink);padding:0;width:min(620px,94vw);max-height:86vh;overflow:auto}
+dialog::backdrop{background:#0007}
+dialog .h{position:sticky;top:0;background:var(--panel);display:flex;align-items:center;justify-content:space-between;padding:14px 12px 8px 20px;z-index:1}
+dialog h2{font-size:22px;line-height:1.05;margin:0}dialog .b{padding:4px 20px 22px}dialog h3{font-size:16px;margin:18px 0 6px}
+dialog p{margin:6px 0;max-width:66ch}dialog a{color:inherit}
+dialog .f{background:var(--cell);font-weight:500}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:7px 8px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:500;color:var(--dim)}
+td:first-child{white-space:nowrap}td .dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid #0003;vertical-align:-2px;margin-right:6px}
+#pal{display:flex;flex-wrap:wrap;gap:8px}
+@media(max-width:820px){
+body{grid:auto minmax(0,1fr)/minmax(0,1fr)}
+#side{position:fixed;inset:auto 0 0 0;height:min(54vh,480px);z-index:5;border-right:0;border-radius:16px 16px 0 0;box-shadow:0 -4px 24px #0003;overflow:hidden}
+#list{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+body:not(.open) #side{display:none}header h1{font-size:18px;margin-right:8px}
+}
+@media(min-width:821px){#drawer{display:none}}
+</style>
+<dialog id="dBom" aria-labelledby="tBom"><div class="h"><h2 id="tBom">Daftar belanja</h2><button data-x>Tutup</button></div><div class="b"><p id="bomSum"></p><p><button class="f" id="csv">Salin CSV</button> <button class="f" id="csvDl">Unduh CSV</button></p><table><thead><tr><th>Jumlah</th><th>Part</th><th>Warna</th></tr></thead><tbody id="bomRows"></tbody></table></div></dialog>
+<style>
+#dSet{width:min(980px,94vw)}#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px 16px}
+#cards article{display:grid;align-content:start;gap:6px}#cards img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:var(--cell);display:block}
+#tags{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 14px}#tags button{background:var(--cell);font-weight:500}#tags [aria-pressed=true]{background:var(--ink);color:var(--panel)}
+#omr .r{display:flex;gap:8px;flex-wrap:wrap}#omr input,#omr select{height:44px;border-radius:10px;border:2px solid var(--line);background:var(--cell);padding:0 10px;font-size:16px;flex:2 1 200px}#omr select{flex:1 1 140px}#omrList{display:grid;gap:8px;margin:10px 0}#omrList article{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--cell);border-radius:12px;padding:8px 12px 8px 8px}#omrList img,#omrList .noimg{width:84px;height:64px;object-fit:contain;background:#fff;color:#555;border-radius:8px;font-size:13px;display:grid;place-items:center;text-align:center}#omrList h3{margin:0;font-size:16px;overflow-wrap:anywhere}#omrList small{font-size:14px;color:var(--dim)}#omrList .go{background:var(--red);color:#fff;font-weight:500}#omrList .f{background:var(--panel)}
+#cards .noimg{aspect-ratio:4/3;border-radius:12px;background:var(--cell);color:var(--dim);display:grid;place-items:center;font-size:14px;text-align:center;padding:12px}#cards h3{overflow-wrap:anywhere;font-size:18px;margin:4px 0 0}#cards p{margin:0}#cards small{font-size:14px;color:var(--dim)}#cards .r{display:flex;gap:6px;flex-wrap:wrap}#cards .go{background:var(--red);color:#fff;font-weight:500}
+</style>
+<dialog id="dSet" aria-labelledby="tSet"><div class="h"><h2 id="tSet">Pilih set</h2><button data-x>Tutup</button></div><div class="b"><div id="tags"><button data-t="semua">Semua</button><button data-t="motor">Bermotor</button><button data-t="pose">Bisa dipose</button><button data-t="diam">Bangunan dan mobil</button><button data-t="saya">Koleksi saya</button><button data-t="omr" hidden>Set resmi (OMR)</button><button id="addMine">Tambah berkas set</button></div><p id="mineNone" hidden>Belum ada. Klik Tambah berkas set dan pilih berkas .mpd atau .ldr, boleh banyak sekaligus. Berkasnya tersimpan di browser ini saja.</p><div id="omr" hidden><div class="r"><input id="omrQ" type="search" placeholder="Nama, nomor, atau tahun" aria-label="Cari set resmi"><select id="omrTheme" aria-label="Tema"><option value="">Semua tema</option></select></div><p id="omrStat" role="status"></p><div id="omrList"></div><button id="omrMore" class="f" hidden>Tampilkan lagi</button></div><div id="cards"></div>
+<p id="omrNote" style="margin-top:18px">Set di sini rancangan sendiri. Untuk set LEGO resmi, cari nomornya di <a href="https://library.ldraw.org/omr">Official Model Repository LDraw</a>, unduh berkas .mpd-nya, lalu klik Tambah berkas set. Boleh pilih banyak berkas sekaligus. Tombol Panduan memakai langkah di berkas itu kalau ada, atau membuatkannya otomatis.</p></div></dialog>
+<dialog id="dCol" aria-labelledby="tCol"><div class="h"><h2 id="tCol">Semua warna</h2><button data-x>Tutup</button></div><div class="b"><p id="colName"></p><div id="pal"></div><p>Tidak semua part pernah diproduksi di semua warna. Cek ketersediaannya sebelum beli.</p></div></dialog>
+<dialog id="dHelp" aria-labelledby="tHelp"><div class="h"><h2 id="tHelp">Cara main</h2><button data-x>Tutup</button></div><div class="b">
+<table><tbody>
+<tr><td>Pasang</td><td>Klik part di daftar, arahkan ke kancing, klik. Part tetap di tangan sampai Esc.</td></tr>
+<tr><td>R, T, F</td><td>Putar, tegakkan, gulingkan. Shift membalik arah. Sudut bisa diganti ke 45, 22,5, atau 15 derajat.</td></tr>
+<tr><td>Tab</td><td>Coba posisi sambungan lain di titik yang sama.</td></tr>
+<tr><td>Titik kuning</td><td>Saat memegang part, engsel, pin, lubang, dan sendi di model yang cocok muncul sebagai titik kuning. Klik langsung untuk menyambung. R memutar, Tab mencoba sambungan lain di part itu.</td></tr>
+<tr><td>P</td><td>Mode pose. Klik titik biru di sendi atau klik part-nya, lalu seret cincinnya. R memutar, G menggeser, Tab mengganti sisi yang bergerak. Tahan Ctrl untuk kelipatan 15 derajat. Tabrakan tidak dicegah di mode ini.</td></tr>
+<tr><td>J</td><td>Pilih sendiri titik mana di part yang dipakai, termasuk kancing biasa.</td></tr>
+<tr><td>Pilih</td><td>Klik part. Shift+klik menambah. Ctrl+A memilih semua.</td></tr>
+<tr><td>Pindah</td><td>Seret part, atau pilih lalu M. Panah menggeser satu kancing, PgUp dan PgDn satu plate.</td></tr>
+<tr><td>C, Del</td><td>Gandakan, hapus.</td></tr>
+<tr><td>B</td><td>Mode cat: klik part untuk memberi warna aktif.</td></tr>
+<tr><td>Alt+klik</td><td>Ambil part yang sama dengan warna yang sama.</td></tr>
+<tr><td>Kamera</td><td>Tahan lalu seret: klik kiri di area kosong menggeser, klik kanan memutar, klik tengah menaikkan dan menurunkan. Scroll untuk zoom. Di layar sentuh: satu jari memutar, dua jari menggeser dan zoom.</td></tr>
+<tr><td>Motor</td><td>Tancapkan gandar ke lubang motor, pasang gir di gandar itu, lalu klik Nyalakan. Gir yang jaraknya pas ikut berputar sesuai jumlah giginya. Roda yang menyentuh lantai membuat modelnya melaju.</td></tr>
+<tr><td>Belum bisa</td><td>Rantai, sabuk, rak gigi, meja putar, diferensial, dan batang engkol belum ikut bergerak. Berat dan gesekan tidak dihitung.</td></tr>
+<tr><td>Panduan</td><td>Lihat langkah satu per satu, atau pilih Rakit sendiri dan taruh tiap part di bayangannya. Panah kiri dan kanan untuk pindah langkah.</td></tr>
+<tr><td>Engsel, sendi</td><td>Klik part yang terpasang di engsel, pin, atau sendi bola, lalu geser Putar di sambungan. Part lain yang menempel padanya ikut bergerak.</td></tr>
+</tbody></table>
+<h3>Sumber data dan lisensi</h3>
+<p>Bentuk part: <a href="https://www.ldraw.org">LDraw.org Parts Library</a> dan para kontributornya, CC BY 2.0 dan CC BY 4.0, rilis 2022-06 plus part tidak resmi sampai Januari 2023. Dikemas ulang: garis kondisional, motif cetak, dan stiker dibuang.</p>
+<p>Data sambungan: <a href="https://github.com/RolandMelkert/LDCadShadowLibrary">LDCad Shadow Library</a> oleh Roland Melkert dan kontributor, CC BY-SA 4.0. Turunannya di sini memakai lisensi yang sama. Ditambah bola dan soket yang dibaca dari bentuk part.</p>
+<p>LEGO adalah merek dagang LEGO Group, yang tidak mensponsori, mengesahkan, atau mendukung alat ini. LDraw adalah merek dagang Estate of James Jessiman. Mesin 3D: three.js dan three-mesh-bvh, lisensi MIT.</p>
+</div></dialog>
+<input type="file" id="open" multiple accept=".ldr,.mpd,.dat,.l3b,text/plain" hidden>
+<script type="module" src="js/app.js"></script>
+</body></html>
