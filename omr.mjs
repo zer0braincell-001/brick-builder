@@ -3,7 +3,7 @@
 // It goes slowly on purpose and keeps what it fetched, so each thing is asked for once.
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { searchSets } from './app/js/omrsearch.js';
+import { searchSets, slim } from './app/js/omrsearch.js';
 
 const WEEK = 7 * 24 * 3600e3;
 const plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, c) => c[0] === '#' ? String.fromCodePoint(c[1] === 'x' ? parseInt(c.slice(2), 16) : +c.slice(1)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[c] ?? m).replace(/\s+/g, ' ').trim();
@@ -23,10 +23,7 @@ export function parseSet(html) {
   for (const m of html.matchAll(/openModal\((\d+)\)"[\s\S]*?<div[^>]*>([\s\S]*?)<\/div>[\s\S]*?(?:<img[^>]*src="([^"]*)"|<\/button>)/g)) if (!models.some(x => x.id === +m[1])) models.push({ id: +m[1], name: plain(m[2]), img: m[3] ?? null });
   return { models };
 }
-/** The viewer's file also holds a copy of every library part it uses. Keep the model, its sub-models and shortcuts; drop the copies. */
-export function slim(text) {
-  return text.split(/^(?=[ \t]*0 FILE )/m).filter(b => !/^[ \t]*0 !LDRAW_ORG[ \t]+(Unofficial_)?((8|48)_)?(Part|Subpart|Primitive)\b/m.test(b)).join('');
-}
+export { slim };
 export function parseModel(json) {
   const name = Object.keys(json).find(k => /\.(mpd|ldr)$/i.test(k) && k.toLowerCase() !== 'ldconfig.ldr'); if (!name) throw new Error('model file missing');
   const v = String(json[name]), i = v.indexOf('base64,'), body = i < 0 ? '' : Buffer.from(v.slice(i + 7), 'base64').toString('utf8'); if (!body) throw new Error('model file empty');
