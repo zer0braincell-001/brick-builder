@@ -7,7 +7,7 @@ Dari [LDraw.org Parts Library](https://www.ldraw.org) dan para kontributornya, b
 Turunan dari [LDCad Shadow Library](https://github.com/RolandMelkert/LDCadShadowLibrary) oleh Roland Melkert dan kontributor, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Turunannya di sini memakai lisensi yang sama. Perubahan: digabung ke berkas part; sebagian bola, soket, dan alas part ditambahkan dari hasil pengukuran bentuk. Teks lisensi: `licenses/LDCad-Shadow-CC-BY-SA-4.0.md`.
 
 **Mesin 3D** (`app/vendor/`)
-[three.js](https://threejs.org) dan [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), lisensi MIT. Teksnya ada di folder yang sama.
+[three.js](https://threejs.org), [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), serta [meshoptimizer](https://github.com/zeux/meshoptimizer), lisensi MIT. Teksnya ada di folder yang sama.
 
 **Set bawaan** (`app/data/sets.json`) adalah rancangan orisinal untuk proyek ini. Berkas model dari OMR tidak disertakan di repo ini, hanya daftar nama dan nomornya (`app/data/omr.json`). Masing-masing milik pembuatnya, dengan lisensi yang tertulis di berkasnya.
 

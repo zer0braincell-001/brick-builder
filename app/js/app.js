@@ -7,6 +7,7 @@ import * as W from './world.js';
 import { plan, pose as poseAt } from './motion.js';
 import { searchSets, setFiles, fileKey, OMR_MEDIA } from './omrsearch.js';
 import { OMR_RELAY } from './config.js';
+import { viewOf, geoAt, onLighter, BELOW } from './lod.js';
 
 const $ = id => document.getElementById(id), view = $('view'), bricks = W.bricks;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -17,13 +18,13 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.02;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
 view.append(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 10, 20000);
 const world = new THREE.Group(); world.rotation.x = Math.PI; scene.add(world); world.updateMatrixWorld();   // LDraw has Y down
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, { enableDamping: false, maxPolarAngle: Math.PI * .93, minDistance: 60, maxDistance: 9000, screenSpacePanning: false, mouseButtons: { LEFT: THREE.MOUSE.PAN, MIDDLE: null, RIGHT: THREE.MOUSE.ROTATE } });   // left slides along the floor, right turns, middle (below) goes up and down
-controls.addEventListener('change', draw);
+controls.addEventListener('change', () => { glide(); draw(); });
 function lights(s, r, shadow) {
   const pm = new THREE.PMREMGenerator(r); s.environment = pm.fromScene(new RoomEnvironment(), .04).texture; s.environmentIntensity = .56; pm.dispose();
   const d = new THREE.DirectionalLight(0xfff6e8, 2.3); d.position.set(-420, 900, 520); s.add(d, d.target);
@@ -38,7 +39,22 @@ function theme() { scene.background = new THREE.Color(getComputedStyle(document.
 new MutationObserver(theme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', theme);
 let dirty = false;
-function draw() { if (!dirty) { dirty = true; requestAnimationFrame(() => { dirty = false; renderer.render(scene, camera); }); } }
+function draw() { if (!dirty) { dirty = true; requestAnimationFrame(t => { dirty = false; pace(t); render(); }); } }
+// While the camera moves, a slow graphics card gets less to draw: 1 = fewer lines and lighter shapes, 2 = no lines and a coarser picture too.
+// It is judged by the time between frames, and a full picture follows as soon as the camera rests.
+const RATIO = Math.min(devicePixelRatio, 2); let rough = 0, gliding = false, restT, lastT = 0, slow = 0, quick = 0;
+function glide() { if (!gliding) { gliding = true; lastT = quick = 0; } clearTimeout(restT); restT = setTimeout(() => { gliding = false; draw(); }, rough ? 300 : 170); }
+function pace(t) {
+  if (!gliding && !sim) { lastT = 0; return; } const d = t - lastT, first = !lastT; lastT = t; if (first) return;
+  if (d > 30) { quick = 0; slow += d > 90 ? 3 : 1; if (slow > 2 && rough < 2) { rough++; slow = 0; } } else { slow = 0; if (d < 20 && ++quick > 240 && rough) { rough--; quick = 0; } }
+}
+let held = false, shade = true;      // shadows are only worked out again after something moved
+function render() {
+  const h = !!ghost && hold.visible && !heavy(); if (h || held) shade = true; held = h;      // the held part's own shadow, where that is cheap
+  const low = gliding || sim ? rough : 0, ratio = low > 1 ? Math.min(1, RATIO * .67) : RATIO; if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+  fill3D(low, ratio); if (shade) { renderer.shadowMap.needsUpdate = true; for (const p of pools.values()) p.cast.visible = p.casts && p.list.length > 0; }
+  renderer.render(scene, camera); if (shade) { shade = false; for (const p of pools.values()) p.cast.visible = false; }
+}
 new ResizeObserver(() => { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); }).observe(view);
 
 // ======================= materials =======================
@@ -52,7 +68,7 @@ function material(fin, extra) {
   };
   return m;
 }
-const mats = Object.fromEntries(Object.keys(LOOK).map(k => [k, material(k)]));
+const mats = Object.fromEntries(Object.keys(LOOK).map(k => [k, material(k)])), flat = Object.fromEntries(Object.keys(LOOK).map(k => [k, material(k, { flatShading: true })]));
 const lineMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
   vertexShader: 'attribute mat4 iMat;attribute vec3 iCol;varying vec3 vC;varying float vA;void main(){vec4 p=modelViewMatrix*iMat*vec4(position,1.);vC=iCol;vA=clamp(1100./-p.z,.12,.75);gl_Position=projectionMatrix*p;}',
@@ -60,30 +76,65 @@ const lineMat = new THREE.ShaderMaterial({
 });
 
 // ======================= instanced drawing =======================
-const pools = new Map();
+// One pool per part and finish. Its bricks are dealt out over four levels of detail by their size on screen; the ones out of view are left out.
+const pools = new Map(), GROW = n => Math.max(8, 2 ** Math.ceil(Math.log2(n)));
+const still = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 class Pool {
-  constructor(part, fin) { this.part = part; this.fin = fin; this.list = []; this.make(8); }
-  make(cap) {
-    const old = this.mesh; this.cap = cap;
-    const mesh = this.mesh = new THREE.InstancedMesh(this.part.geo, mats[this.fin], cap);
-    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-    mesh.frustumCulled = false; mesh.castShadow = this.fin !== 'trans'; mesh.receiveShadow = true; mesh.count = this.list.length;
-    if (this.fin === 'trans') mesh.renderOrder = 2;
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.part.edges, 3));
-    this.ecol = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
-    g.setAttribute('iMat', mesh.instanceMatrix); g.setAttribute('iCol', this.ecol); g.instanceCount = this.list.length;
-    const lines = new THREE.LineSegments(g, lineMat); lines.frustumCulled = false; lines.renderOrder = 1;
-    if (old) { world.remove(old, this.lines); old.dispose(); this.lines.geometry.dispose(); }
-    this.lines = lines; world.add(mesh, lines); this.list.forEach((b, i) => this.write(b, i));
+  constructor(part, fin) {
+    this.part = part; this.fin = fin; this.list = []; this.rev = 0; this.view = viewOf(part); this.at = [null, null, null, null]; this.casts = fin !== 'trans';
+    this.c0 = part.box.getCenter(new THREE.Vector3()); this.r = part.box.getSize(new THREE.Vector3()).length() / 2; this.castFor(8);
   }
-  write(b, i) {
-    const c = lib.colors.get(b.col); this.mesh.setMatrixAt(i, b.m); this.mesh.setColorAt(i, c.rgb); this.ecol.setXYZ(i, c.edge.r, c.edge.g, c.edge.b);
-    this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor.needsUpdate = this.ecol.needsUpdate = true; b.slot = i; b.pool = this;
+  castFor(cap) {      // all bricks, for the shadows only
+    if (this.cast) { world.remove(this.cast); this.cast.dispose(); } const m = this.cast = new THREE.InstancedMesh(geoAt(this.view, 2), still, cap); this.castRev = -1; m.cap = cap;
+    m.frustumCulled = false; m.castShadow = true; m.visible = false; m.onBeforeShadow = () => { m.count = this.list.length; }; m.onBeforeRender = () => { m.count = 0; }; world.add(m);
   }
-  add(b) { if (this.list.length === this.cap) this.make(this.cap * 2); this.list.push(b); this.write(b, this.list.length - 1); this.sync(); }
-  remove(b) { const last = this.list.pop(); if (last !== b) { this.list[b.slot] = last; this.write(last, b.slot); } this.sync(); }
-  sync() { this.mesh.count = this.lines.geometry.instanceCount = this.list.length; this.mesh.visible = this.lines.visible = this.list.length > 0; }
+  level(l, n) {
+    const old = this.at[l]; if (old && old.cap >= n) return old; const cap = GROW(n), v = this.view, mesh = new THREE.InstancedMesh(geoAt(v, l), (l > 1 ? flat : mats)[this.fin], cap);
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); mesh.frustumCulled = false; mesh.receiveShadow = true; if (this.fin === 'trans') mesh.renderOrder = 2; world.add(mesh);
+    const o = this.at[l] = { cap, mesh, lines: null, ecol: null, sig: NaN, rev: -1, n: 0 };
+    if (v.cut[l]) {
+      const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', v.edge); o.ecol = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+      g.setAttribute('iMat', mesh.instanceMatrix); g.setAttribute('iCol', o.ecol); g.setDrawRange(0, v.cut[l]); o.lines = new THREE.LineSegments(g, lineMat); o.lines.frustumCulled = false; o.lines.renderOrder = 1; world.add(o.lines);
+    }
+    if (old) { world.remove(old.mesh); old.mesh.dispose(); if (old.lines) { world.remove(old.lines); for (const k of ['iMat', 'iCol', 'position']) old.lines.geometry.deleteAttribute(k); old.lines.geometry.dispose(); } } return o;
+  }
+  add(b) { b.slot = this.list.push(b) - 1; b.pool = this; moveTo(b); }
+  remove(b) { const last = this.list.pop(); if (last !== b) { this.list[b.slot] = last; last.slot = b.slot; } this.rev++; shade = true; }
 }
+/** Draw a brick away from where it belongs: M is applied on top of its own place. Without M it goes back. */
+function moveTo(b, M) {
+  const v = b.seen ??= { m: new THREE.Matrix4(), x: 0, y: 0, z: 0 }; if (M) v.m.multiplyMatrices(M, b.m); else v.m.copy(b.m);
+  tmpC.copy(b.pool.c0).applyMatrix4(v.m); v.x = tmpC.x; v.y = -tmpC.y; v.z = -tmpC.z; b.pool.rev++; shade = true;
+}
+const tmpC = new THREE.Vector3(), fr = new THREE.Frustum(), vp = new THREE.Matrix4(), lv = [], cnt = [0, 0, 0, 0], sig = [0, 0, 0, 0];
+function fill3D(low, ratio) {
+  camera.updateMatrixWorld(); fr.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const P = fr.planes, E = camera.matrixWorldInverse.elements, K = view.clientHeight * ratio / Math.tan(camera.fov * Math.PI / 360) / (1 + low * .8);
+  for (const p of pools.values()) {
+    const L = p.list, r = p.r; cnt.fill(0); sig.fill(7);
+    for (let i = 0; i < L.length; i++) {
+      const { x, y, z } = L[i].seen; let l = 0; lv[i] = -1;
+      while (l < 5 && P[l].normal.x * x + P[l].normal.y * y + P[l].normal.z * z + P[l].constant > -r) l++; if (l < 5) continue;
+      const px = r * K / Math.max(1, -(E[2] * x + E[6] * y + E[10] * z + E[14]) - r); if (px < 1.2) continue;
+      l = 0; while (l < 3 && px < BELOW[l + 1]) l++; lv[i] = l; cnt[l]++; sig[l] = Math.imul(sig[l], 31) + i | 0;
+    }
+    for (let l = 0; l < 4; l++) {
+      let o = p.at[l]; const n = cnt[l]; if (!n) { if (o) { o.mesh.visible = false; if (o.lines) o.lines.visible = false; } continue; }
+      o = p.level(l, n); if (o.sig !== sig[l] || o.rev !== p.rev || o.n !== n) {
+        o.sig = sig[l]; o.rev = p.rev; o.n = n; let j = 0; const A = o.mesh.instanceMatrix, C = o.mesh.instanceColor;
+        for (let i = 0; i < L.length; i++) if (lv[i] === l) { const b = L[i], c = lib.colors.get(b.col); A.array.set(b.seen.m.elements, j * 16); C.setXYZ(j, c.rgb.r, c.rgb.g, c.rgb.b); o.ecol?.setXYZ(j, c.edge.r, c.edge.g, c.edge.b); j++; }
+        for (const a of [A, C, o.ecol]) if (a) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } o.mesh.count = n; if (o.lines) o.lines.geometry.instanceCount = n;
+      }
+      o.mesh.geometry = geoAt(p.view, l); o.mesh.visible = true; if (o.lines) o.lines.visible = low < 2;
+    }
+    if (shade && p.casts && p.castRev !== p.rev) {
+      if (p.cast.cap < L.length) p.castFor(GROW(L.length)); const A = p.cast.instanceMatrix; for (let i = 0; i < L.length; i++) A.array.set(L[i].seen.m.elements, i * 16); A.needsUpdate = true; p.castRev = p.rev;
+    }
+    if (shade) p.cast.geometry = geoAt(p.view, 2);
+  }
+}
+onLighter(() => draw());
+const heavy = () => bricks.size > 500;
 function show(b) {
   const fin = finishOf(lib.colors.get(b.col)), k = b.part.id + '|' + fin;
   if (!pools.has(k)) pools.set(k, new Pool(b.part, fin)); pools.get(k).add(b);
@@ -125,7 +176,7 @@ function fitSun(given) {
   const x = given ?? bounds(), c = new THREE.Vector3(), s = sun.shadow.camera; let r = 200;
   if (!x.isEmpty()) { x.getCenter(c); r = x.getSize(new THREE.Vector3()).length() / 2 + 90; }
   sun.target.position.set(c.x, -c.y, -c.z); sun.position.copy(sun.target.position).add(new THREE.Vector3(-.4, .86, .5).normalize().multiplyScalar(r * 2));
-  sun.shadow.normalBias = Math.max(.6, r / 500); s.left = s.bottom = -r; s.right = s.top = r; s.near = r * .5; s.far = r * 4; s.updateProjectionMatrix();
+  sun.shadow.normalBias = Math.max(.6, r / 500); s.left = s.bottom = -r; s.right = s.top = r; s.near = r * .5; s.far = r * 4; s.updateProjectionMatrix(); shade = true;
 }
 function frame(all, given) {
   const list = given ?? [...bricks.values()], x = bounds(all || list.every(isBase) ? list : list.filter(b => !isBase(b)));
@@ -136,14 +187,23 @@ function frame(all, given) {
 
 // ======================= outlines =======================
 const marks = new THREE.Group(); world.add(marks);
-const markMat = c => [new THREE.LineBasicMaterial({ color: c, depthTest: false, transparent: true }), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide })];
-const SEL = markMat(0x0a62d0), NEW = [new THREE.LineBasicMaterial({ color: 0x0a62d0 }), null], WARN = markMat(0xd3120f);
+const topLine = (c, top = true) => { const m = lineMat.clone(); m.depthTest = !top; m.fragmentShader = 'varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.);\n#include <colorspace_fragment>\n}'; m.userData.c = new THREE.Color(c); return m; };
+const markMat = c => [topLine(c), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, side: THREE.DoubleSide })];
+const SEL = markMat(0x0a62d0), NEW = [topLine(0x0a62d0, false), null], WARN = markMat(0xd3120f);
 const edgeGeo = part => part.eGeo ??= new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(part.edges, 3));
+/** Draw a lot of bricks as outlines, with a see-through fill if asked: one draw per kind of part. */
+function glow(group, list, [line, fill], order = 5) {
+  const kinds = new Map(); for (const b of list) { if (!kinds.has(b.part)) kinds.set(b.part, []); kinds.get(b.part).push(b); }
+  for (const [part, l] of kinds) {
+    const v = viewOf(part), e = list.length > 400 ? 1 : 0, g = new THREE.InstancedBufferGeometry(), M = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 16), 16), C = new THREE.InstancedBufferAttribute(new Float32Array(l.length * 3), 3), c = line.userData.c;
+    l.forEach((b, i) => { M.array.set(b.m.elements, i * 16); C.setXYZ(i, c.r, c.g, c.b); }); g.setAttribute('position', v.edge); g.setAttribute('iMat', M); g.setAttribute('iCol', C); g.instanceCount = l.length; g.setDrawRange(0, v.cut[e]);
+    const all = [new THREE.LineSegments(g, line)]; if (fill) { const f = new THREE.InstancedMesh(geoAt(v, e), fill, l.length); f.instanceMatrix = M; all.unshift(f); } for (const o of all) { o.renderOrder = order; o.frustumCulled = o.matrixAutoUpdate = false; group.add(o); }
+  }
+}
+function unglow(group) { for (const o of [...group.children]) { if (o.isInstancedMesh) o.dispose(); else if (o.geometry.isInstancedBufferGeometry) o.geometry.dispose(); } group.clear(); }
 function outline(warn, look = SEL) {
-  marks.clear();
-  const add = (b, [l, f]) => { for (const o of [f && new THREE.Mesh(b.part.geo, f), new THREE.LineSegments(edgeGeo(b.part), l)]) { if (!o) continue; o.matrixAutoUpdate = false; o.matrix.copy(b.m); o.renderOrder = 5; o.raycast = () => {}; marks.add(o); } };
-  for (const id of sel) if (bricks.has(id)) add(bricks.get(id), look); else sel.delete(id);
-  if (warn) for (const b of warn) add(b, WARN);
+  unglow(marks); const l = []; for (const id of sel) if (bricks.has(id)) l.push(bricks.get(id)); else sel.delete(id);
+  glow(marks, l, look); if (warn) glow(marks, warn, WARN);
 }
 
 // ======================= held parts =======================
@@ -161,15 +221,15 @@ function grab(items, from) {     // items: [{part, col, m}] in world space; from
 function skin() {
   hold.clear(); ghost.lines = new THREE.LineBasicMaterial({ color: 0x0a62d0 });
   for (const i of ghost.items) {
-    const c = lib.colors.get(i.col), a = new THREE.Mesh(i.part.geo, material(finishOf(c), { color: c.rgb })), e = new THREE.LineSegments(edgeGeo(i.part), ghost.lines);
-    for (const x of [a, e]) { x.matrixAutoUpdate = false; x.matrix.copy(i.m); hold.add(x); } a.castShadow = true;
+    const c = lib.colors.get(i.col), a = new THREE.Mesh(viewOf(i.part).geo[0], material(finishOf(c), { color: c.rgb })), e = new THREE.LineSegments(edgeGeo(i.part), ghost.lines);
+    for (const x of [a, e]) { x.matrixAutoUpdate = false; x.matrix.copy(i.m); hold.add(x); } a.castShadow = !heavy();
   }
 }
 function drop() {     // put the held part away
   if (link) closeLink();
   if (!ghost) return; const g = ghost; ghost = null; hold.clear(); dots.clear(); hold.visible = false;
   if (g.from) { for (const s of g.from) put(W.makeBrick(partNow(s.pid), s.col, s.m, s.id, s.step)); }
-  curPart = null; markList(); actions(); draw();
+  curPart = null; markList(); actions(); if (guide?.build) panel(); draw();
 }
 const caster = new THREE.Raycaster(), nd = new THREE.Vector2();
 function rayAt(e) {
@@ -196,7 +256,7 @@ function aim(e) {
 }
 function place() {
   const c = ghost?.at; if (!c) { if (link) toast(link.g ? 'Klik titik kuning di model' : 'Klik dulu titik di kartu part'); return; }
-  if (guide) { if (c.target) fill(c.target); else toast('Belum pas. Dekatkan ke bayangan birunya.'); return; }
+  if (guide) { if (c.target) fill(c.target); else toast('Belum pas. Klik di dekat yang hijau.'); return; }
   if (c.bad) { toast('Posisi itu menembus part lain'); return; }
   const add = ghost.items.map((i, n) => spec(W.makeBrick(i.part, i.col, c.m.clone().multiply(i.m), ghost.from?.[n].id, ghost.from?.[n].step)));
   const from = ghost.from; alt = 0;
@@ -248,7 +308,7 @@ view.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault()
 addEventListener('pointermove', e => {
   if (midY === null) return; if (!(e.buttons & 4)) { midY = null; return; }
   const d = (e.clientY - midY) * 2 * camera.position.distanceTo(controls.target) * Math.tan(camera.fov * Math.PI / 360) / view.clientHeight; midY = e.clientY;
-  camera.position.y += d; controls.target.y += d; controls.update(); draw();
+  camera.position.y += d; controls.target.y += d; controls.update(); glide(); draw();
 });
 view.addEventListener('pointerdown', e => {
   if (e.button === 1) midY = e.clientY;
@@ -327,12 +387,12 @@ let turnP = null;       // live preview while the joint slider moves
 $('act').addEventListener('input', e => {
   if (e.target.id !== 'spin') return; const J = turnP?.J ?? W.findJoint([...sel].map(i => bricks.get(i))); if (!J) return;
   const list = turnP?.list ?? [...J.set].map(i => bricks.get(i)), M = about(J.p, J.ball ? AX.R : jointAxis(J), +e.target.value * Math.PI / 180), bad = blocked(list, M); turnP = { J, list, M, bad };
-  for (const b of list) { b.pool.mesh.setMatrixAt(b.slot, M.clone().multiply(b.m)); b.pool.mesh.instanceMatrix.needsUpdate = true; }
-  marks.clear(); for (const b of list) { const o = new THREE.LineSegments(edgeGeo(b.part), (bad ? WARN : SEL)[0]); o.matrixAutoUpdate = false; o.matrix.multiplyMatrices(M, b.m); o.renderOrder = 5; marks.add(o); }
+  for (const b of list) moveTo(b, M);
+  unglow(marks); glow(marks, list.map(b => ({ part: b.part, m: M.clone().multiply(b.m) })), [(bad ? WARN : SEL)[0], null]);
   $('spinV').textContent = e.target.value + '°'; draw();
 });
 $('act').addEventListener('change', e => {
-  if (e.target.id === 'spin') { const t = turnP; turnP = null; if (!t) return; for (const b of t.list) b.pool.write(b, b.slot); if (!shift(t.M, t.J.set)) { outline(); actions(); draw(); } return; }
+  if (e.target.id === 'spin') { const t = turnP; turnP = null; if (!t) return; for (const b of t.list) moveTo(b); if (!shift(t.M, t.J.set)) { outline(); actions(); draw(); } return; }
   angle = +e.target.value; view.focus({ preventScroll: true }); });
 let toastT; function toast(t, ms = 2600) { const x = $('toast'); x.textContent = t; x.hidden = false; clearTimeout(toastT); if (ms) toastT = setTimeout(() => x.hidden = true, ms); }
 function setPaint(v) { painting = v; $('paint').ariaPressed = v; view.style.cursor = v ? 'crosshair' : ''; if (v) { drop(); sel.clear(); outline(); actions(); draw(); toast('Klik part untuk mengecatnya'); } }
@@ -533,7 +593,7 @@ $('file').addEventListener('change', async e => {
   else if (v === 'open') $('open').click();
   else if (v === 'save') save('model.ldr', new Blob([W.toLDR('Bengkel Bata')], { type: 'text/plain' }));
   else if (v === 'copy') copy(W.toLDR('Bengkel Bata'));
-  else if (v === 'shot') { const s = [...sel]; sel.clear(); outline(); hold.visible = false; renderer.render(scene, camera); renderer.domElement.toBlob(b => save('model.png', b)); sel = new Set(s); outline(); draw(); }
+  else if (v === 'shot') { const s = [...sel]; sel.clear(); outline(); hold.visible = false; render(); renderer.domElement.toBlob(b => save('model.png', b)); sel = new Set(s); outline(); draw(); }
 });
 // Files the person opens are kept in their own browser, as a personal shelf of sets.
 let shelfDb = null; const memory = new Map();
@@ -562,7 +622,7 @@ async function readFiles(files) {
 let mine = null;
 async function openMine(name, guided) {
   const x = await shelfGet(name); if (!x || !await load(x.text, 'file')) return; mine = name;
-  if (!x.img) requestAnimationFrame(() => { renderer.render(scene, camera); const c = document.createElement('canvas'), s = renderer.domElement, h = Math.min(s.height, s.width * .75), w = h / .75; c.width = 480; c.height = 360; c.getContext('2d').drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, 480, 360); shelfPut({ ...x, img: c.toDataURL('image/jpeg', .8) }); });
+  if (!x.img) requestAnimationFrame(() => { render(); const c = document.createElement('canvas'), s = renderer.domElement, h = Math.min(s.height, s.width * .75), w = h / .75; c.width = 480; c.height = 360; c.getContext('2d').drawImage(s, (s.width - w) / 2, (s.height - h) / 2, w, h, 0, 0, 480, 360); shelfPut({ ...x, img: c.toDataURL('image/jpeg', .8) }); });
   if (guided) $('guideBtn').onclick();
 }
 $('open').addEventListener('change', e => { const f = [...e.target.files]; e.target.value = ''; readFiles(f); });
@@ -590,7 +650,7 @@ let sim = null, rpm = 60, dir = 1; const JAM = {
 function startSim() {
   if (pose) closePose(); drop(); sel.clear(); setPaint(false); outline(); const P = plan([...bricks.values()]);
   if (P.error) { toast(JAM[P.error], 4500); if (P.bad) { outline(P.bad); draw(); setTimeout(() => { if (!sim) { outline(); draw(); } }, 3500); } return; }
-  sim = { P, a: 0, travel: 0, ease: 0, t: performance.now(), off: new THREE.Vector3() }; $('go').textContent = 'Matikan'; $('runCtl').hidden = false; actions(); simText(); requestAnimationFrame(tick);
+  sim = { P, n: 0, a: 0, travel: 0, ease: 0, t: performance.now(), off: new THREE.Vector3() }; $('go').textContent = 'Matikan'; $('runCtl').hidden = false; actions(); simText(); requestAnimationFrame(tick);
 }
 function simText() {
   const n = sim.P.speeds.length, lo = Math.round(Math.min(...sim.P.speeds) * rpm), hi = Math.round(Math.max(...sim.P.speeds) * rpm);
@@ -600,16 +660,16 @@ const mw = new THREE.Matrix4();
 function tick(now) {
   if (!sim) return; const dt = Math.min(.05, (now - sim.t) / 1000), da = dir * rpm * Math.PI / 30 * dt, P = sim.P; sim.t = now; sim.a += da; sim.travel += da; sim.ease = Math.min(1, sim.ease + dt * 4);
   const at = poseAt(P, sim.a, sim.ease, sim.travel);
-  for (const t of P.go ? P.bodies : P.moving) { const m = at.get(t); for (const b of t.bricks) { b.pool.mesh.setMatrixAt(b.slot, mw.multiplyMatrices(m, b.m)); b.pool.mesh.instanceMatrix.needsUpdate = true; } }
+  for (const t of P.go ? P.bodies : P.moving) { const m = at.get(t); for (const b of t.bricks) moveTo(b, m); }
   if (P.go) { const d = new THREE.Vector3(P.go.x * da, 0, -P.go.z * da); carry(d); sim.off.add(d); }
-  renderer.render(scene, camera); requestAnimationFrame(tick);
+  pace(now); shade = shade && (!heavy() || ++sim.n % 6 === 0); render(); requestAnimationFrame(tick);
 }
 function carry(d) {      // keep camera, light and floor with a driving model
   camera.position.add(d); controls.target.add(d); sun.position.add(d); sun.target.position.add(d);
   floor.position.x = controls.target.x; floor.position.z = controls.target.z; grid.position.x = Math.round(controls.target.x / 20) * 20; grid.position.z = Math.round(controls.target.z / 20) * 20;
 }
 function stopSim() {
-  if (!sim) return; const s = sim; sim = null; for (const t of s.P.bodies) for (const b of t.bricks) b.pool.write(b, b.slot);
+  if (!sim) return; const s = sim; sim = null; for (const t of s.P.bodies) for (const b of t.bricks) moveTo(b);
   carry(s.off.negate()); floor.position.x = floor.position.z = grid.position.x = grid.position.z = 0;
   $('go').textContent = 'Nyalakan'; $('runCtl').hidden = true; if (guide) guideStat(); else changed(); draw();
 }
@@ -643,7 +703,7 @@ function poseSync() {      // the model changed: find the joints again and keep 
 function poseShow() {
   const { js, j, mode } = pose; dots.clear(); const pts = l => l.map(j => ({ p: j.p, deep: 0 }));
   const rest = js.filter(x => x !== j); if (rest.length) dots.add(points(pts(rest), PDOT)); if (j) dots.add(points(pts([j]), PHOT));
-  marks.clear(); if (j) { pose.sides0 = j.sides[pose.side].values().next().value; sel = new Set(moving()); outline(null, NEW); sel.clear(); }
+  unglow(marks); if (j) { pose.sides0 = j.sides[pose.side].values().next().value; sel = new Set(moving()); outline(null, NEW); sel.clear(); }
   if (!j) giz.detach();
   else {
     proxy.position.set(j.p.x, -j.p.y, -j.p.z); proxy.scale.set(1, 1, 1); const one = mode === 'turn' ? !j.ball : j.slide;
@@ -653,13 +713,13 @@ function poseShow() {
   posePanel(); draw();
 }
 function poseMove(M) {
-  for (const b of pose.live.list) { b.pool.mesh.setMatrixAt(b.slot, mw.multiplyMatrices(M, b.m)); b.pool.mesh.instanceMatrix.needsUpdate = true; }
+  for (const b of pose.live.list) moveTo(b, M);
   for (const o of marks.children) { o.userData.m ??= o.matrix.clone(); o.matrix.multiplyMatrices(M, o.userData.m); }
   if (pose.mode === 'turn') { const q = new THREE.Quaternion().setFromRotationMatrix(M); $('poseV').textContent = (2 * Math.acos(Math.min(1, Math.abs(q.w))) * 180 / Math.PI).toFixed(1).replace('.', ',') + '°'; }
   else $('poseV').textContent = (new THREE.Vector3().setFromMatrixPosition(M).length() / 20).toFixed(1).replace('.', ',') + ' kancing';
 }
 function poseCommit(M, list) {
-  for (const b of list) b.pool.write(b, b.slot); const I = new THREE.Matrix4(); if (M.elements.every((v, i) => Math.abs(v - I.elements[i]) < 1e-6)) { poseShow(); return; }
+  for (const b of list) moveTo(b); const I = new THREE.Matrix4(); if (M.elements.every((v, i) => Math.abs(v - I.elements[i]) < 1e-6)) { poseShow(); return; }
   edit(list.map(spec), list.map(b => ({ ...spec(b), m: M.clone().multiply(b.m) })));
 }
 function poseTap(p, b) {
@@ -703,7 +763,8 @@ $('poseBtn').onclick = openPose;
 // ======================= sets and step-by-step guide =======================
 let setsP; const getSets = () => setsP ??= fetch('data/sets.json').then(r => r.json()).catch(e => { setsP = null; throw e; });
 let guide = null; const holes = new THREE.Group(); world.add(holes);
-const HOLE = [new THREE.LineBasicMaterial({ color: 0x0a62d0, depthTest: false, transparent: true }), new THREE.MeshBasicMaterial({ color: 0x0a62d0, transparent: true, opacity: .2, depthWrite: false, side: THREE.DoubleSide })];
+const holeMat = (c, o) => [topLine(c), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide })];
+const HOLE = holeMat(0x0a62d0, .2), HERE = holeMat(0x12e65c, .72);      // still to do; and where the part in hand goes
 $('sets').onclick = () => { if (pose) closePose(); showSets('semua'); };
 async function showSets(tab, quiet) {
   try {
@@ -786,7 +847,7 @@ function openGuide(all, meta) {
   const at = !meta.id ? 1 : Math.min(+store.get('bata.guide.' + meta.id) || 1, nums.length); showStep(at);
 }
 function closeGuide() {
-  const g = guide; if (!g) return; stopSim(); drop(); guide = null; holes.clear(); document.body.classList.remove('guiding'); $('guide').hidden = true; $('guideBtn').ariaPressed = 'false';
+  const g = guide; if (!g) return; stopSim(); drop(); guide = null; unglow(holes); document.body.classList.remove('guiding'); $('guide').hidden = true; $('guideBtn').ariaPressed = 'false';
   const now = [...bricks.values()].map(spec);
   if (g.meta.own) { for (const s of now) take(bricks.get(s.id)); for (const s of g.prev) put(W.makeBrick(partNow(s.pid), s.col, s.m, s.id, s.step)); }
   else { undo.push([g.prev, now]); redo = []; }
@@ -804,24 +865,31 @@ function dropIn(list) {
   if (matchMedia('(prefers-reduced-motion:reduce)').matches || !list.length) return; const t0 = performance.now(), g = guide, cur = g.cur; marks.visible = false;
   (function go(t) {
     const live = guide === g && g.cur === cur && !sim, f = live ? Math.min(1, (t - t0) / 380) : 1, y = -70 * (1 - f) ** 2;
-    for (const b of list) if (bricks.has(b.id)) { b.pool.mesh.setMatrixAt(b.slot, mw.makeTranslation(0, y, 0).multiply(b.m)); b.pool.mesh.instanceMatrix.needsUpdate = true; }
+    for (const b of list) if (bricks.has(b.id)) moveTo(b, mw.makeTranslation(0, y, 0));
     if (f < 1) requestAnimationFrame(go); else marks.visible = true; draw();
   })(t0);
 }
+const kindOf = s => s.pid + '|' + s.col, heldKind = () => ghost ? ghost.items[0].part.id + '|' + ghost.items[0].col : '';
 function showHoles() {
-  holes.clear(); if (!guide?.build) return;
-  for (const s of todo()) for (const o of [new THREE.Mesh(s.b.part.geo, HOLE[1]), new THREE.LineSegments(edgeGeo(s.b.part), HOLE[0])]) { o.matrixAutoUpdate = false; o.matrix.copy(s.b.m); o.renderOrder = 4; holes.add(o); }
+  unglow(holes); if (!guide?.build) return; const k = heldKind(), here = [], rest = []; for (const s of todo()) (kindOf(s) === k ? here : rest).push(s.b);
+  glow(holes, rest, HOLE, 4); glow(holes, here, HERE, 6);
 }
 const guideStat = () => { $('stat').textContent = `${guide.meta.name}: ${bricks.size} dari ${guide.all.length} part`; };
 const canRun = () => guide.cur === guide.max && !todo().length || guide.cur === guide.max && !guide.build;
+let panelOf = null;
 function panel() {
   const g = guide, el = $('guide'), kinds = new Map(); el.hidden = false; showHoles(); guideStat();
   for (const s of g.all) if (s.step === g.cur) { const k = s.pid + '|' + s.col, o = kinds.get(k) ?? kinds.set(k, { s, n: 0, left: 0 }).get(k); o.n++; if (!g.got.has(s.id)) o.left++; }
   const foc = el.contains(document.activeElement) ? document.activeElement.dataset.g : null;
-  const last = g.cur === g.max, fin = last && (!g.build || !todo().length), held = ghost ? ghost.items[0].part.id + '|' + ghost.items[0].col : '';
+  const last = g.cur === g.max, fin = last && (!g.build || !todo().length), held = heldKind(), foot = `<button data-g="prev" ${g.cur === 1 ? 'disabled' : ''}>Mundur</button><input id="stepR" type="range" min="1" max="${g.max}" value="${g.cur}" aria-label="Pilih langkah">${fin ? '<button class="go" data-g="close">Selesai</button>' : `<button class="go" data-g="next">${g.build && todo().length ? 'Pasangkan sisanya' : 'Lanjut'}</button>`}`;
+  if (panelOf === g && el.dataset.k === g.cur + '|' + g.build) {      // same step: only the numbers changed, so the pictures stay
+    for (const b of el.querySelectorAll('[data-k]')) { const o = kinds.get(b.dataset.k); b.ariaPressed = String(b.dataset.k === held); b.disabled = g.build && !o.left; b.querySelector('b').textContent = `${g.build ? o.left : o.n}×`; }
+    el.lastElementChild.innerHTML = foot; if (foc) el.querySelector(`[data-g="${foc}"]`)?.focus(); return;
+  }
+  panelOf = g; el.dataset.k = g.cur + '|' + g.build;
   el.innerHTML = `<div class="r"><h2>Langkah ${g.cur} dari ${g.max}</h2><div class="seg"><button data-g="view" aria-pressed="${!g.build}">Lihat</button><button data-g="build" aria-pressed="${g.build}">Rakit sendiri</button></div><button data-g="close">Tutup panduan</button></div>
 <div id="tray">${[...kinds].map(([k, o]) => `<button data-k="${esc(k)}" aria-pressed="${k === held}" ${g.build && !o.left ? 'disabled' : ''} title="${esc(nice(lib.parts.get(o.s.pid)))}"><canvas width="${TW}" height="${TW}" data-id="${esc(o.s.pid)}" data-col="${o.s.col}"></canvas><b>${g.build ? o.left : o.n}×</b><span>${esc(nice(lib.parts.get(o.s.pid)))}</span></button>`).join('')}</div>
-<div class="r"><button data-g="prev" ${g.cur === 1 ? 'disabled' : ''}>Mundur</button><input id="stepR" type="range" min="1" max="${g.max}" value="${g.cur}" aria-label="Pilih langkah">${fin ? '<button class="go" data-g="close">Selesai</button>' : `<button class="go" data-g="next">${g.build && todo().length ? 'Pasangkan sisanya' : 'Lanjut'}</button>`}</div>`;
+<div class="r">${foot}</div>`;
   if (foc) el.querySelector(`[data-g="${foc}"]`)?.focus();
   for (const c of el.querySelectorAll('canvas')) queue.add(c); pump();
 }
@@ -832,7 +900,7 @@ function guideGo(d) {
 $('guide').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const a = b.dataset.g;
   if (a === 'close') closeGuide(); else if (a === 'next') guideGo(1); else if (a === 'prev') guideGo(-1);
-  else if (a === 'view' || a === 'build') { guide.build = a === 'build'; const c = guide.cur; guide.cur = 0; showStep(c); if (guide.build) toast('Klik part di bawah, lalu taruh di bayangan biru'); }
+  else if (a === 'view' || a === 'build') { guide.build = a === 'build'; const c = guide.cur; guide.cur = 0; showStep(c); if (guide.build) toast('Klik part di bawah. Tempatnya jadi hijau, sisanya biru.'); }
   else if (b.dataset.k) { if (!guide.build) { toast('Pilih Rakit sendiri kalau mau memasangnya satu per satu'); return; } const [pid, col] = b.dataset.k.split('|'); last = null; hold1(pid, +col); }
 });
 const dock = new ResizeObserver(() => { const el = $('pose').hidden ? $('guide') : $('pose'); view.style.setProperty('--gb', el.hidden ? '0px' : el.offsetHeight + 24 + 'px'); }); dock.observe($('guide')); dock.observe($('pose'));
@@ -842,7 +910,7 @@ const scr = b => { const c = b.box.getCenter(new THREE.Vector3()), r = view.getB
 function guideAim(e) {
   const i = ghost.items[0]; let best = null, bd = 110;
   for (const s of todo()) if (s.pid === i.part.id && s.col === i.col) { const [x, y] = scr(s.b), d = Math.hypot(x - e.x, y - e.y); if (d < bd) { bd = d; best = s; } }
-  if (!best) return false; ghost.at = { m: best.m, target: best }; hold.matrix.copy(best.m); hold.matrixWorldNeedsUpdate = true; hold.visible = true; ghost.lines.color.set(0x0a62d0); for (const x of hold.children) if (x.isMesh) x.material.emissive.set(0); draw(); return true;
+  if (!best) return false; ghost.at = { m: best.m, target: best }; hold.matrix.copy(best.m); hold.matrixWorldNeedsUpdate = true; hold.visible = true; ghost.lines.color.set(0x12e65c); for (const x of hold.children) if (x.isMesh) x.material.emissive.set(0); draw(); return true;
 }
 function fill(s) {
   const g = guide, k = s.pid + '|' + s.col; g.got.add(s.id); put(s.b); const more = todo().some(t => t.pid + '|' + t.col === k);
@@ -850,7 +918,7 @@ function fill(s) {
   if (!todo().length) { if (g.cur < g.max) setTimeout(() => { if (guide === g && g.build && !todo().length) showStep(g.cur + 1); }, 450); else toast(g.all.some(t => /Motor/.test(lib.parts.get(t.pid).title)) ? 'Jadi! Klik Nyalakan untuk menjalankannya.' : 'Jadi! Semua part sudah terpasang.', 5000); }
 }
 function guideTap(p) {
-  if (ghost) { const w = ghost; aim(p); if (ghost === w && ghost.at?.target) place(); else toast('Belum pas. Dekatkan ke bayangan birunya.'); return; } if (!guide.build) return;
+  if (ghost) { const w = ghost; aim(p); if (ghost === w && ghost.at?.target) place(); else toast('Belum pas. Klik di dekat yang hijau.'); return; } if (!guide.build) return;
   const ray = rayAt(p), v = new THREE.Vector3(); let best = null, bd = 1e9;
   for (const s of todo()) if (ray.intersectBox(s.b.box, v)) { const d = v.distanceTo(ray.origin); if (d < bd) { bd = d; best = s; } }
   if (best) fill(best);
@@ -865,5 +933,5 @@ theme();
   const saved = store.get('bata.model');
   if (!saved || !await load(saved)) await load((await getSets()).find(s => s.id === 'kincir').ldr);
   undo = []; changed();
-  Object.assign(window, { __bata: { W, lib, THREE, camera, choose, aim, frame, get ghost() { return ghost; }, get sel() { return sel; }, get sim() { return sim; }, get link() { return link; }, get alt() { return alt; }, get pose() { return pose; }, giz, proxy, poseTurnBy, get guide() { return guide; }, draw } });
+  Object.assign(window, { __bata: { W, lib, THREE, camera, renderer, pools, render, controls, choose, aim, frame, get ghost() { return ghost; }, get sel() { return sel; }, get sim() { return sim; }, get link() { return link; }, get alt() { return alt; }, get pose() { return pose; }, giz, proxy, poseTurnBy, get guide() { return guide; }, draw } });
 })();
