@@ -1,9 +1,9 @@
 // Reads the LDraw Official Model Repository (OMR). The site has no public API, so this
-// reads its set list and set pages, and takes model files from the address its own 3D viewer uses.
+// reads its set list and set pages, and takes model files from where the set pages keep them.
 // It goes slowly on purpose and keeps what it fetched, so each thing is asked for once.
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { searchSets, slim } from './app/js/omrsearch.js';
+import { searchSets, OMR_MEDIA } from './app/js/omrsearch.js';
 
 const WEEK = 7 * 24 * 3600e3;
 const plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, c) => c[0] === '#' ? String.fromCodePoint(c[1] === 'x' ? parseInt(c.slice(2), 16) : +c.slice(1)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[c] ?? m).replace(/\s+/g, ' ').trim();
@@ -23,19 +23,12 @@ export function parseSet(html) {
   for (const m of html.matchAll(/openModal\((\d+)\)"[\s\S]*?<div[^>]*>([\s\S]*?)<\/div>[\s\S]*?(?:<img[^>]*src="([^"]*)"|<\/button>)/g)) if (!models.some(x => x.id === +m[1])) models.push({ id: +m[1], name: plain(m[2]), img: m[3] ?? null });
   return { models };
 }
-export { slim };
-export function parseModel(json) {
-  const name = Object.keys(json).find(k => /\.(mpd|ldr)$/i.test(k) && k.toLowerCase() !== 'ldconfig.ldr'); if (!name) throw new Error('model file missing');
-  const v = String(json[name]), i = v.indexOf('base64,'), body = i < 0 ? '' : Buffer.from(v.slice(i + 7), 'base64').toString('utf8'); if (!body) throw new Error('model file empty');
-  return { name: name.replace(/\.(mpd|ldr)$/i, ''), text: slim(body) };
-}
-
 export class Omr {
   constructor({ base = 'https://library.ldraw.org', dir, gap = 900 }) { Object.assign(this, { base, dir, gap, index: { sets: [], total: 0, at: 0 }, busy: null, error: null, next: 0 }); }
-  async get(path, json) {             // one request at a time, spaced out
+  async get(path) {             // one request at a time, spaced out
     const wait = Math.max(0, this.next - Date.now()); this.next = Date.now() + wait + this.gap; if (wait) await new Promise(r => setTimeout(r, wait));
     const r = await fetch(this.base + path, { headers: { 'user-agent': 'BengkelBata/1.0 (personal brick builder)' }, signal: AbortSignal.timeout(30000) });
-    if (r.status === 429) this.next = Date.now() + 60000; if (!r.ok) throw new Error(`OMR menjawab ${r.status}`); return json ? r.json() : r.text();
+    if (r.status === 429) this.next = Date.now() + 60000; if (!r.ok) throw new Error(`OMR menjawab ${r.status}`); return r.text();
   }
   async start() { try { this.index = JSON.parse(await readFile(join(this.dir, 'omr-index.json'), 'utf8')); } catch {} }
   status() { return { count: this.index.sets.length, total: this.index.total, updated: this.index.at || null, loading: !!this.busy, error: this.error }; }
@@ -56,5 +49,6 @@ export class Omr {
   search(q, theme, from, n) { return searchSets(this.index.sets, q, theme, from, n); }
   async cached(name, make) { try { return JSON.parse(await readFile(join(this.dir, name), 'utf8')); } catch {} const d = await make(); await this.save(name, d); return d; }
   set(id) { return this.cached(`sets/${id}.json`, async () => { const r = parseSet(await this.get('/omr/sets/' + id)); if (!r.models.length) throw new Error('Set ini tidak punya berkas model'); return r; }); }
-  model(id) { return this.cached(`models/${id}.v2.json`, async () => parseModel(await this.get('/webgl/omr/' + id, true))); }
+  /** A model file, by its place in the OMR: "1303/164-1". */
+  file(key) { return this.cached(`models/${key.replace('/', '_')}.json`, () => this.get(new URL(OMR_MEDIA).pathname + key + '.mpd')); }
 }

@@ -1,6 +1,6 @@
 // The model: placed bricks, their connections, collision checks and snapping.
 import * as THREE from 'three';
-import { lib, getPart, partNow, resolveId, bvhOf, innerPoints, insidePlastic, offsets, mated, fits, jointKind } from './library.js';
+import { lib, custom, addCustom, primOf, refName, getPart, partNow, resolveId, bvhOf, innerPoints, insidePlastic, offsets, mated, fits, jointKind } from './library.js';
 import { placeGear, meshing } from './motion.js';
 
 export const bricks = new Map();
@@ -297,31 +297,47 @@ export function toLDR(name = 'Model', list = bricks.values()) {
   const o = ['0 ' + name, '0 Name: model.ldr', '0 Author: Bengkel Bata', ''];
   list = [...list]; let at = null; if (list.some(b => b.step)) list.sort((a, b) => (a.step ?? 1e6) - (b.step ?? 1e6)); else at = undefined;
   for (const b of list) { const e = b.m.elements; if (at !== undefined && at !== null && b.step !== at) o.push('0 STEP'); if (at !== undefined) at = b.step ?? 1e6; o.push(['1', b.col, f(e[12]), f(e[13]), f(e[14]), f(e[0]), f(e[4]), f(e[8]), f(e[1]), f(e[5]), f(e[9]), f(e[2]), f(e[6]), f(e[10]), b.part.id + '.dat'].join(' ')); }
+  const own = new Set(), need = id => { if (custom.has(id) && !own.has(id)) { own.add(id); custom.get(id).uses.forEach(need); } }; for (const b of list) need(b.part.id);
+  if (own.size) { o.unshift('0 FILE model.ldr'); for (const id of own) o.push('', `0 FILE ${id}.dat`, '0 ' + custom.get(id).title, ...custom.get(id).lines); }
   return o.join('\r\n') + '\r\n';
 }
 export function parseLDR(text) {
-  const files = new Map(); let cur = [], first = cur;
+  const files = new Map(), title = new Map(); let cur = [], first = cur, name0 = '', fresh = false;
   for (const ln of text.split(/\r?\n/)) {
     const m = ln.match(/^\s*0\s+FILE\s+(.+?)\s*$/i);
-    if (m) { const had = files.size; cur = []; files.set(m[1].toLowerCase(), cur); if (!had) first = cur; continue; }
-    if (/^\s*1\s/.test(ln)) cur.push(ln.trim()); else if (/^\s*0\s+(ROT)?STEP\b/i.test(ln)) cur.push('STEP');
+    if (m) { const had = files.size, n = m[1].toLowerCase().replace(/\s+/g, ' ').replace(/\\/g, '/'); cur = []; if (!files.has(n)) files.set(n, cur); name0 = n; fresh = true; if (!had) first = cur; continue; }
+    if (fresh && /^\s*0\s/.test(ln)) { title.set(name0, ln.trim().slice(1).trim()); fresh = false; }
+    if (/^\s*[1-4]\s/.test(ln)) cur.push(ln.trim()); else if (/^\s*0\s+(ROT)?STEP\b/i.test(ln)) cur.push('STEP'); else if (/^\s*0\s+BFC\b/.test(ln)) cur.push(ln.trim());
   }
-  const out = [], missing = new Map(); let step = 1, stepped = false;
-  (function walk(lines, M, col, depth) {
+  const out = [], missing = new Map(), kinds = new Map(), made = new Map(); let step = 1, stepped = false;
+  // What a name stands for: 'part' (ours), 'prim' (a drawing primitive), 'shape' (a file with nothing but raw shapes), 'model' (a file with parts in it), or null.
+  // Files can carry copies of library parts: those come from our own library instead.
+  const kind = n => {
+    if (kinds.has(n)) return kinds.get(n); const dat = n.endsWith('.dat'), own = files.get(n); kinds.set(n, null); let k = null;
+    if (primOf(n) >= 0) k = 'prim'; else if ((dat || !own) && resolveId(n)) k = 'part';
+    else if (own) { const l = own.filter(x => x[0] === '1').map(x => kind(refName(x))); k = l.some(x => x === 'part' || x === 'model') || !dat && (l.some(x => !x) || !own.some(x => /^[134]/.test(x))) ? 'model' : own.some(x => /^[134]/.test(x)) ? 'shape' : null; }
+    kinds.set(n, k); return k;
+  };
+  const shape = n => { if (!made.has(n)) made.set(n, keep(files.get(n), title.get(n)?.replace(/^~/, '') || 'Bentuk khusus')); return made.get(n); };
+  // A shape's lines, with files it refers to renamed to the id they get here
+  function keep(lines, t) { const uses = []; return addCustom(t, lines.filter(x => x !== 'STEP').map(x => { if (x[0] !== '1') return x; const n = refName(x), k = kind(n); if (k !== 'shape') return x; const id = shape(n); uses.push(id); return x.split(/\s+/).slice(0, 14).join(' ') + ` ${id}.dat`; }), uses); }
+  const raw = ln => /^[234]/.test(ln) || ln[0] === '1' && kind(refName(ln)) === 'prim';
+  (function walk(lines, M, col, depth, name) {
     if (depth > 12) return;
+    if (lines.some(l => l[0] !== '2' && raw(l))) {      // hoses, strings and the like, drawn straight into the model
+      const key = '*' + name; if (!made.has(key)) made.set(key, keep(lines.filter(l => raw(l) || l.startsWith('0 BFC')), 'Bentuk khusus')); if (Math.abs(M.determinant()) > 1e-3) out.push({ id: made.get(key), col, m: M.clone(), step });
+    }
     for (const ln of lines) {
       if (ln === 'STEP') { if (out.length && out[out.length - 1].step === step) { step++; stepped = true; } continue; }
-      const s = ln.split(/\s+/), v = s.slice(2, 14).map(Number), name = s.slice(14).join(' ').toLowerCase().replace(/\\/g, '/');
-      if (v.length < 12 || v.some(x => !Number.isFinite(x))) continue;
-      const m = new THREE.Matrix4().set(v[3], v[4], v[5], v[0], v[6], v[7], v[8], v[1], v[9], v[10], v[11], v[2], 0, 0, 0, 1).premultiply(M);
-      const c = +s[1] === 16 ? col : +s[1];
-      // Some files carry copies of the library parts they use: take those from our own library instead of their raw shapes.
-      const id = files.has(name) && !name.endsWith('.dat') ? null : resolveId(name);
-      if (!id && files.has(name) && (!name.endsWith('.dat') || files.get(name).some(l => resolveId(l.split(/\s+/).slice(14).join(' '))))) { walk(files.get(name), m, c, depth + 1); continue; }
-      if (!id || Math.abs(m.determinant()) < 1e-3) { missing.set(name, (missing.get(name) || 0) + 1); continue; }
+      if (ln[0] !== '1' || raw(ln)) continue;
+      const s = ln.split(/\s+/), v = s.slice(2, 14).map(Number), n = refName(ln); if (v.length < 12 || v.some(x => !Number.isFinite(x))) continue;
+      const m = new THREE.Matrix4().set(v[3], v[4], v[5], v[0], v[6], v[7], v[8], v[1], v[9], v[10], v[11], v[2], 0, 0, 0, 1).premultiply(M), c = +s[1] === 16 ? col : +s[1], k = kind(n);
+      if (k === 'model') { walk(files.get(n), m, c, depth + 1, n); continue; }
+      const id = k === 'part' ? resolveId(n) : k === 'shape' ? shape(n) : null;
+      if (!id || Math.abs(m.determinant()) < 1e-3) { missing.set(n, (missing.get(n) || 0) + 1); continue; }
       out.push({ id, col: c, m, step });
     }
-  })(first, new THREE.Matrix4(), 4, 0);
+  })(first, new THREE.Matrix4(), 4, 0, '');
   if (!stepped) for (const x of out) x.step = undefined;
   return { list: out, missing };
 }

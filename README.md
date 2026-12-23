@@ -1,6 +1,6 @@
 # Bengkel Bata
 
-Simulator rakit bata 3D di browser. Isinya 6.836 bentuk part dari pustaka LDraw, sambungan yang menempel seperti aslinya, motor dan gir yang berputar, mode pose, 16 set dengan panduan langkah, dan pengambil set resmi dari [LDraw Official Model Repository](https://library.ldraw.org/omr) (OMR).
+Simulator rakit bata 3D di browser. Isinya 7.651 bentuk part dari pustaka LDraw, sambungan yang menempel seperti aslinya, motor dan gir yang berputar, mode pose, 16 set dengan panduan langkah, dan pengambil set resmi dari [LDraw Official Model Repository](https://library.ldraw.org/omr) (OMR).
 
 ## Menjalankan
 
@@ -52,7 +52,9 @@ Server hanya menerima koneksi dari komputer ini. Versi online memakai daftar set
 
 ## Memperbarui part
 
-Data sekarang berasal dari rilis LDraw 2022-06 ditambah part tidak resmi sampai Januari 2023. Untuk memakai yang terbaru:
+Data sekarang berasal dari rilis LDraw 2026-11 ([repo resminya](https://github.com/ldraw-org/official-library)) ditambah part tidak resmi sampai Januari 2023. Part yang dipakai set tapi jarang dicari orang (bagian dalam, cetakan lama, segmen selang, stiker) ikut dikemas, tapi tidak muncul di daftar. Bentuk khusus yang tertanam di berkas set dibaca langsung dari berkasnya. Part bermotif cetak memakai bentuk polosnya.
+
+Untuk memakai yang terbaru:
 
 1. Unduh `complete.zip` dari [halaman pembaruan LDraw](https://library.ldraw.org/updates?latest), lalu ekstrak.
 2. `git clone https://github.com/RolandMelkert/LDCadShadowLibrary`

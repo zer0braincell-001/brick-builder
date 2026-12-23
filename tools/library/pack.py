@@ -1,6 +1,6 @@
 # Turns the LDraw parts library plus the LDCad shadow library into the compact files in app/data.
 # Run it through build.py, which sets the folders.
-import os,re,sys,json,math,collections
+import os,re,sys,json,math,zlib,collections
 from scan import F,num,L
 SH=os.environ['SHADOW_DIR'].rstrip('/')
 OUT=os.environ['OUT_DIR'].rstrip('/'); os.makedirs(OUT,exist_ok=True)
@@ -202,9 +202,9 @@ GROUPS=[('Brick',['Brick','Arch','Baseplate','Base','Panel','Wall']),('Plate',['
 ('Duplo',['Duplo','Quatro','Primo','Znap','Modulex','Clikits'])]
 G={c.lower():g for g,cs in GROUPS for c in cs}
 POP='''3005 3004 3622 3010 3009 3008 3003 3002 3001 2456 3007 3024 3023 3623 3710 3666 3460 3022 3021 3020 3795 3034 3031 3032 3035 3030 3958 3036 41539
-3070b 3069b 63864 2431 6636 3068b 87079 3040b 3039 3038 3037 54200 85984 3665 3660 3062b 4073 6141 3941 4032b 4589 6143 3942c 4740 3960
+3070b 3069b 63864 2431 6636 3068b 87079 3040b 3039 3038 3037 54200 85984 3665 3660b 3062b 4073 6141 3941 4032b 4589 6143 3942c 4740 3960
 3794b 87580 4070 87087 30414 99207 99781 44728 2412b 2420 2357 60478 48336 2555 2432 6019 4085c 3700 3701 3702 3703 2780 3673 6558 3749 3705 3706 3707 3708 32523 32316 32524 32525 41239 32140 32526 3713 32123b 3647 3648b 3649 32062 6536 32054 43093
-60592 60593 60594 60601 60602 60603 3853 3854 3855a 3856 60596 60623 60616a 3626bp01 3626b 973 3815b 3816b 3817b 3818 3819 3820 3901 3833 3624 4485 6233
+60592 60593 60594 60601 60602 60603 3853 3854 3855a 3856 60596 60623 60616a 3626bp01 3626b 973 3815b 3816c 3817c 3818 3819 3820 3901 3833 3624 4485b 6233
 3811 3867 3857 4186 3645 30414 3659 3455 4490 6005 6091 11477 15068 50950 93273 6231 2877 98283 15533 3245c 14716 3754 30136 2453a 
 4600 6014b 6015 30027a 30028 4624 3641 3139 3482 3483 3829c01 3823 2436 4865b 4864b 2362b 3937 3938 2429 2430 4275b 4276b 3741 3742 2417 2423 3470 3471 6148 30176 33291 24866 32607 3899 2343 4727 4728 6255 6064
 50746 11211 47905 26604 22885 2412a 3176 3839b 4477 60479 92438 91405 91988 3002 3006 3039 3297 3298 3747a 4460b 60481 4286 4287 3676 13548 15573 34103 33909 27925 25269 24246 98138 85861 20482 25893 33909 18674 92947 2654 4150 3063b 85080 48092 30562 6016 4495b 3957a 30374 87994 59900 64644 4697b 577 3899'''.split()
@@ -229,10 +229,36 @@ for k,(p,isp) in sorted(F.items()):
 ids={x[0] for x in listed}
 pop=[];miss=[]
 for i in dict.fromkeys(POP):
-    j=alias.get(i,i)
+    j=i
+    while j in alias:j=alias[j]
+    if j not in ids:j=next((j+x for x in 'abc' if j+x in ids),j)      # newer releases add a variant letter
     if j in ids:
         if j not in pop:pop.append(j)
     else:miss.append(i)
+# ---------- parts that sets use but nobody browses for: inner halves, superseded moulds, hose segments, stickers ----------
+def resolve(i):      # the same rules as resolveId in library.js
+    for _ in range(6):
+        if i in ids:return i
+        if i in alias:i=alias[i];continue
+        b=re.sub(r'(p[0-9a-z]{1,4}|d[0-9a-z]{2})$','',i)
+        if b!=i and b:i=b;continue
+        for x in 'abc':
+            if i+x in ids:return i+x
+        if re.search(r'\d[a-d]$',i):i=i[:-1];continue
+        return None
+hidden=[]
+for k,(p,isp) in sorted(F.items()):
+    i=k[:-4]
+    if not isp or '/' in k or i in ids or i in alias:continue
+    t=re.sub(r'\s+',' ',parse(k)['t']);st=bool(re.search('sticker',t,re.I) and not re.search('pattern',t,re.I))
+    if t[:1] not in '~|' and not st and resolve(i):continue            # a printed version of a listed mould: the plain one stands in
+    old='(Obsolete)' in t;n=t.lstrip('~|_= ');c=(parse(k)['cat'] or re.sub(r'^\W+','',n).split(' ')[0]).strip().title()
+    hidden.append((i,'' if st else (n if old else t),'Sticker' if st else c if old or c in('Wheel','Tyre') else '','Lainnya'))
+ids|={x[0] for x in hidden}
+for a in list(alias):
+    b=resolve(alias[a])
+    if b:alias[a]=b
+print('hidden',len(hidden),'stickers',sum(x[2]=='Sticker' for x in hidden),'dead aliases',sum(b not in ids for b in alias.values()))
 print('listed',len(listed),'alias',len(alias),'popular',len(pop),'missing',miss)
 
 def closure(k,s):
@@ -241,7 +267,7 @@ def closure(k,s):
     for r,*_ in parse(k)['refs']:closure(r,s)
 # primitive usage across parts
 use=collections.Counter();clo={}
-for i,*_ in listed:
+for i,*_ in listed+[x for x in hidden if x[2]!='Sticker']:
     s=set();closure(i+'.dat',s);clo[i]=s
     use.update(x for x in s if not F[x][1])
 core=sorted([k for k,n in use.items() if n>=25],key=lambda k:(-use[k],k))
@@ -252,7 +278,7 @@ json.dump([E(k,lambda r:cidx[r] if r in cidx else 1/0) if all(r[0] in cidx for r
 bad=[k for k in core if not all(r[0] in cidx for r in parse(k)['refs'])]
 print('core',len(core),'bad',bad[:9])
 
-info={x[0]:x for x in listed}
+info={x[0]:x for x in listed+hidden}
 cov=collections.Counter()
 import balls
 found={}
@@ -307,6 +333,11 @@ for x in rest:
     if cur['size']>450000 or (x[3]!=lastg and cur['size']>150000):flush(cur,shard);shard+=1;cur=new()
     lastg=x[3];put(cur,x);cat.append((x,shard))
 flush(cur,shard)
+shard+=1;cur=new();hid=collections.OrderedDict()
+for x in sorted(hidden,key=lambda x:(x[2]=='Sticker',x[0])):
+    if cur['size']>300000:flush(cur,shard);shard+=1;cur=new()
+    put(cur,x);hid.setdefault(shard,[]).append([x[0]] if x[2]=='Sticker' else [x[0],x[1],x[2]])
+flush(cur,shard)
 cols=[]
 for ln in open(L+'/LDConfig.ldr',encoding='utf8',errors='replace'):
     m=re.match(r'0 !COLOUR (\S+)\s+CODE\s+(\d+)\s+VALUE\s+#(\w+)\s+EDGE\s+#?(\w+)(.*)',ln)
@@ -314,7 +345,9 @@ for ln in open(L+'/LDConfig.ldr',encoding='utf8',errors='replace'):
         r=m[5];a=re.search(r'ALPHA\s+(\d+)',r);fin='chrome' if 'CHROME' in r else 'metal' if 'METAL' in r or 'PEARL' in r else 'rubber' if 'RUBBER' in r else ''
         cols.append([int(m[2]),m[1].replace('_',' '),m[3],m[4],int(a[1]) if a else 255,fin])
 al={a:b for a,b in alias.items() if b in ids}
-json.dump(dict(groups=[g for g,_ in GROUPS]+['Lainnya'],popular=pop,colors=cols,parts=[[x[0],x[1],x[2],x[3],s] for x,s in cat],alias=al),open(OUT+'/catalog.json','w'),separators=(',',':'))
+ver=0
+for f in ['core.json']+[f's{n:03d}.json' for n in range(shard+1)]:ver=zlib.crc32(open(OUT+'/'+f,'rb').read(),ver)      # so a browser never mixes old and new files
+json.dump(dict(v=f'{ver:08x}',groups=[g for g,_ in GROUPS]+['Lainnya'],popular=pop,colors=cols,parts=[[x[0],x[1],x[2],x[3],s] for x,s in cat],alias=al,hidden=hid,prims=' '.join(k[:-4] for k in core)),open(OUT+'/catalog.json','w'),separators=(',',':'))
 tot=sum(os.path.getsize(OUT+'/'+f) for f in os.listdir(OUT))
 print('shards',shard+1,'total MB',tot/1e6,{f:os.path.getsize(OUT+'/'+f) for f in('core.json','catalog.json','s000.json')},max(os.path.getsize(OUT+'/'+f) for f in os.listdir(OUT)))
 print(cov,collections.Counter(x[3] for x in listed));print(collections.Counter(x[2] for x in listed if x[3]=='Lainnya').most_common(60))

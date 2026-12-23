@@ -22,7 +22,7 @@ export async function makeServer({ dir = join(HERE, '.cache'), base, gap } = {})
       if (p === '/api/omr/refresh') { omr.refresh(true); return send(200, omr.status()); }
       if (p === '/api/omr/search') return send(200, omr.search(q.get('q') ?? '', q.get('theme') ?? '', Math.max(0, parseInt(q.get('from')) || 0)));
       if (m = p.match(/^\/api\/omr\/set\/(\d{1,9})$/)) return send(200, await omr.set(m[1]));
-      if (m = p.match(/^\/api\/omr\/model\/(\d{1,9})$/)) return send(200, await omr.model(m[1]));
+      if ((m = p.match(/^\/api\/omr\/file\/(\d{1,9}\/[\w.%-]{1,120})\.mpd$/)) && !/\.\.|%2f|%5c/i.test(m[1])) return send(200, await omr.file(m[1]), TYPES['.txt']);
       if (p.startsWith('/api/')) return send(404, { error: 'Tidak ada' });
       const file = normalize(join(APP, decodeURIComponent(p === '/' ? '/index.html' : p))); if (!file.startsWith(APP + sep)) return send(404, 'Tidak ada', TYPES['.txt']);
       send(200, await readFile(file), TYPES[extname(file)] ?? 'application/octet-stream');

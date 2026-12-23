@@ -8,7 +8,3 @@ export function searchSets(sets, q = '', theme = '', from = 0, n = 48) {
 export const fileKey = img => img?.match(/^https:\/\/library\.ldraw\.org\/media\/omr_models\/(\d+\/)(?:conversions\/)?([\w.%-]+?)(?:-thumb)?\.png(?:\?|$)/)?.slice(1).join('') ?? null;
 export const setFiles = s => s.files ?? (fileKey(s.img) ? [{ name: s.name, key: fileKey(s.img) }] : []);
 export const OMR_MEDIA = 'https://library.ldraw.org/media/omr_models/';
-/** Files can also hold a copy of every library part they use. Keep the model, its sub-models and shortcuts; drop the copies. */
-export function slim(text) {
-  return text.split(/^(?=[ \t]*0 FILE )/m).filter(b => !/^[ \t]*0 !LDRAW_ORG[ \t]+(Unofficial_)?((8|48)_)?(Part|Subpart|Primitive)\b/m.test(b)).join('');
-}

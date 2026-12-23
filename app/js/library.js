@@ -5,7 +5,7 @@ import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 THREE.Mesh.prototype.raycast = acceleratedRaycast;
 
 export const lib = { parts: new Map(), alias: {}, colors: new Map(), groups: [], popular: [], core: null, order: [] };
-const shards = new Map(), built = new Map();
+let version = ''; const shards = new Map(), built = new Map();
 
 // ---- number stream -------------------------------------------------------
 const DIGIT = new Uint8Array(128);
@@ -40,13 +40,16 @@ function decode(str) {
 }
 
 // ---- loading -------------------------------------------------------------
-async function json(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }
+async function json(url, opt) { const r = await fetch(url, opt); if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }
 export async function loadCatalog() {
-  const [cat, core] = await Promise.all([json('data/catalog.json'), json('data/core.json')]);
+  const [cat, core] = await Promise.all([json('data/catalog.json', { cache: 'no-cache' }), json('data/core.json', { cache: 'no-cache' })]); version = cat.v;
   for (const [id, title, cate, group, shard] of cat.parts) {
     const p = { id, title, cat: cate, group, shard, find: (id + ' ' + title).toLowerCase() };
     lib.parts.set(id, p); lib.order.push(p);
   }
+  // parts that sets use but the list leaves out: inner halves, superseded moulds, hose segments, stickers
+  for (const [n, l] of Object.entries(cat.hidden ?? {})) for (const [id, title = 'Stiker', cate = 'Sticker'] of l) lib.parts.set(id, { id, title, cat: cate, group: 'Lainnya', shard: +n, hidden: true });
+  (cat.prims ?? '').split(' ').forEach((n, i) => prims.set(n, i));
   Object.assign(lib, { alias: cat.alias, groups: cat.groups, popular: cat.popular, core });
   for (const [code, name, hex, edge, alpha, finish] of cat.colors) lib.colors.set(code, { code, name, hex: '#' + hex, rgb: new THREE.Color('#' + hex), edge: new THREE.Color(/^[0-9a-f]{6}$/i.test(edge) ? '#' + edge : '#333333'), alpha: alpha / 255, finish });
 }
@@ -63,8 +66,41 @@ export function resolveId(name) {
   }
   return null;
 }
+// ---- shapes that come with a model file ------------------------------------
+const prims = new Map();
+/** Index of a drawing primitive (cylinder, edge, stud...) in the core data, or -1. */
+export const primOf = name => { const n = name.replace(/\.dat$/, ''); return prims.get(n) ?? prims.get(n.replace(/^(48|8)\//, '')) ?? -1; };
+export const custom = new Map();      // id -> { title, lines, uses: ids of other custom shapes }
+/** Keep raw LDraw lines as a part of their own. The id follows from the shape, so saving and opening again gives the same one. */
+export function addCustom(title, lines, uses = []) {
+  let a = 5381, b = 52711; for (const l of lines) for (let i = 0; i < l.length; i++) { const c = l.charCodeAt(i); a = a * 33 ^ c; b = b * 31 + c | 0; }
+  const id = 'bb-' + (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  if (!custom.has(id)) { custom.set(id, { title, lines, uses }); lib.parts.set(id, { id, title, cat: '', group: 'Lainnya', hidden: true, custom: true }); } return id;
+}
+function decodeText(lines, sub) {
+  const refs = [], pos = [], edge = [], by = new Map(); let ccw = true, inv = 0;
+  for (const ln of lines) {
+    const s = ln.trim().split(/\s+/), t = s[0];
+    if (t === '0') { if (s[1] === 'BFC') { if (s.includes('CW')) ccw = false; if (s.includes('CCW')) ccw = true; if (s.includes('INVERTNEXT')) inv = 1; } continue; }
+    const v = s.slice(2).map(Number), col = Number(s[1]);
+    if (t === '1') { const n = refName(ln), f = sub(n); if (f >= 0) refs.push({ f, col, inv, m: v.slice(0, 12) }); }
+    else if (t === '2') { edge.push(pos.length / 3, pos.length / 3 + 1); pos.push(...v.slice(0, 6)); }
+    else if (t === '3' || t === '4') {
+      const n = +t, o = pos.length / 3; pos.push(...v.slice(0, n * 3)); if (!by.has(col)) by.set(col, []); const w = ccw ? [0, 1, 2, 3] : n === 4 ? [3, 2, 1, 0] : [2, 1, 0];
+      by.get(col).push(o + w[0], o + w[1], o + w[2]); if (n === 4) by.get(col).push(o + w[0], o + w[2], o + w[3]);
+    }
+    inv = 0;
+  }
+  return { refs, pos: new Float32Array(pos), edge, groups: [...by].map(([col, tri]) => ({ col, tri })) };
+}
+/** File name at the end of a type 1 line, lower case, with single spaces and forward slashes. */
+export const refName = ln => ln.trim().split(/\s+/).slice(14).join(' ').toLowerCase().replace(/\\/g, '/');
+function customShard(id) {
+  const n = lib.core.length, dec = [], at = new Map(), add = i => { if (!at.has(i)) { const k = dec.push(null) - 1; at.set(i, n + k); dec[k] = decodeText(custom.get(i).lines, x => { const c = x.replace(/\.dat$/, ''); return custom.has(c) ? add(c) : primOf(x); }); } return at.get(i); };
+  return { dec, files: [], prof: [], parts: { [id]: [add(id), []] } };
+}
 function shard(n) {
-  if (!shards.has(n)) shards.set(n, json(`data/s${String(n).padStart(3, '0')}.json`).then(d => {
+  if (!shards.has(n)) shards.set(n, json(`data/s${String(n).padStart(3, '0')}.json?v=${version}`).then(d => {
     d.dec = []; d.prof = d.prof.map(internProfile); return d;
   }).catch(e => { shards.delete(n); throw e; }));
   return shards.get(n);
@@ -72,6 +108,7 @@ function shard(n) {
 const pending = new Map();
 export function getPart(id) {
   if (built.has(id)) return Promise.resolve(built.get(id));
+  if (custom.has(id)) { const p = build(id, customShard(id)); built.set(id, p); return Promise.resolve(p); }
   if (!pending.has(id)) pending.set(id, shard(lib.parts.get(id).shard).then(s => {
     const p = build(id, s); built.set(id, p); return p;
   }).finally(() => pending.delete(id)));

@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { lib, loadCatalog, getPart, partNow, bvhOf } from './library.js';
 import * as W from './world.js';
 import { plan, pose as poseAt } from './motion.js';
-import { searchSets, setFiles, fileKey, slim, OMR_MEDIA } from './omrsearch.js';
+import { searchSets, setFiles, fileKey, OMR_MEDIA } from './omrsearch.js';
 import { OMR_RELAY } from './config.js';
 
 const $ = id => document.getElementById(id), view = $('view'), bricks = W.bricks;
@@ -489,7 +489,7 @@ function filter() {
     l = l.map(p => [sc(p), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   }
   shown = l; upto = 0; seen.clear(); queue.clear(); io.disconnect(); $('list').innerHTML = '<div id="more"></div>'; $('list').scrollTop = 0;
-  $('count').textContent = g === '*' && !q.length ? `${l.length} part favorit. Cari untuk ${lib.parts.size.toLocaleString('id')} part.` : l.length ? `${l.length.toLocaleString('id')} part` : 'Tidak ada yang cocok. Nama part berbahasa Inggris, coba "slope" atau "2 x 4".';
+  $('count').textContent = g === '*' && !q.length ? `${l.length} part favorit. Cari untuk ${lib.order.length.toLocaleString('id')} part.` : l.length ? `${l.length.toLocaleString('id')} part` : 'Tidak ada yang cocok. Nama part berbahasa Inggris, coba "slope" atau "2 x 4".';
   io.observe($('more')); grow();
 }
 function grow() {
@@ -549,7 +549,7 @@ async function addText(name, text, img = null, omr = null) {
 }
 async function addFiles(files) {
   const good = []; let bad = 0, kept = true;
-  for (const f of files) { try { const o = omrKnow(f.name), a = await addText(o?.name ?? f.name.replace(/\.(ldr|mpd|dat|l3b|txt)$/i, ''), o ? slim(await f.text()) : await f.text(), o?.img, o?.id); kept &&= a.kept; good.push(a.x); } catch { bad++; } }
+  for (const f of files) { try { const o = omrKnow(f.name), a = await addText(o?.name ?? f.name.replace(/\.(ldr|mpd|dat|l3b|txt)$/i, ''), await f.text(), o?.img, o?.id); kept &&= a.kept; good.push(a.x); } catch { bad++; } }
   return { good, bad, kept };
 }
 async function readFiles(files) {
@@ -756,7 +756,7 @@ $('dOmr').addEventListener('click', async e => {
   const t = e.target, { g, o } = t.dataset; if (g || o) { $('dOmr').close(); $('dSet').close(); openMine(g || o, !!g); return; } if ('pick' in t.dataset) { $('open').click(); return; } if (!('get' in t.dataset)) return;
   const now = omrNow, { s, files } = now, have = new Set((await shelfAll()).map(x => x.name)); t.disabled = true; let bad = null, kept = true, n = 0;
   for (const m of files) { const name = omrName(s, files, m); if (have.has(name)) continue; if (now === omrNow) $('omrSay').textContent = `Mengambil ${files.length > 1 ? m.name : 'model'}…`;
-    try { const text = omrSets ? await fetch(`${OMR_RELAY}/${m.key}.mpd`, { signal: AbortSignal.timeout(30000) }).then(r => { if (!r.ok) throw new Error('server menjawab ' + r.status); return r.text(); }) : (await api('model/' + m.id)).text; kept &&= (await addText(name, slim(text), omrPic(m), s.id)).kept; n++; } catch (x) { bad = x; } }
+    try { const text = await fetch(`${omrSets ? OMR_RELAY : 'api/omr/file'}/${m.key}.mpd`, { signal: AbortSignal.timeout(30000) }).then(r => { if (!r.ok) throw new Error('server menjawab ' + r.status); return r.text(); }); kept &&= (await addText(name, text, omrPic(m), s.id)).kept; n++; } catch (x) { bad = x; } }
   if (n) omrShow(); if (now !== omrNow) return; await omrDraw(!!bad);
   $('omrSay').textContent = bad ? `Gagal diambil otomatis (${bad.message}). Unduh berkasnya, lalu masukkan sendiri.` : kept ? 'Masuk ke Koleksi saya.' : 'Masuk, tapi browser ini tidak mengizinkan penyimpanan, jadi hilang saat halaman ditutup.';
 });
