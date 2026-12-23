@@ -4,7 +4,9 @@ Simulator rakit bata 3D di browser. Isinya 6.836 bentuk part dari pustaka LDraw,
 
 ## Menjalankan
 
-Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang perlu dipasang.
+**Online:** nyalakan GitHub Pages (Settings, Pages, branch `main`, folder `/ (root)`). Aplikasinya langsung jalan tanpa server. Set resmi bisa dicari di sana, tapi berkasnya diunduh dari halaman OMR lalu ditarik ke aplikasi, karena situs OMR tidak mengizinkan situs lain mengambilnya langsung.
+
+**Di komputer sendiri:** set resmi masuk dengan sekali klik. Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang perlu dipasang.
 
 ```
 npm start
@@ -24,7 +26,7 @@ Saat pertama kali dijalankan, server menyusun daftar sekitar 1.500 set. Ini maka
 
 OMR tidak punya API publik. Server membaca halaman daftarnya dan mengambil model dari alamat yang dipakai penampil 3D situs itu, jadi bagian ini bisa rusak kalau situsnya berubah. Pembacanya ada di `omr.mjs`.
 
-Server hanya menerima koneksi dari komputer ini. Fitur OMR butuh server ini, jadi tidak jalan kalau folder `app/` dipasang di hosting statis seperti GitHub Pages. Fitur lainnya tetap jalan.
+Server hanya menerima koneksi dari komputer ini. Versi online memakai daftar set yang disimpan di `app/data/omr.json`. Untuk memperbaruinya: `node tools/omr-index.mjs`.
 
 ## Isi repo
 

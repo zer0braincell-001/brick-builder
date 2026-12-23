@@ -9,6 +9,6 @@ Turunan dari [LDCad Shadow Library](https://github.com/RolandMelkert/LDCadShadow
 **Mesin 3D** (`app/vendor/`)
 [three.js](https://threejs.org) dan [three-mesh-bvh](https://github.com/gkjohnson/three-mesh-bvh), lisensi MIT. Teksnya ada di folder yang sama.
 
-**Set bawaan** (`app/data/sets.json`) adalah rancangan orisinal untuk proyek ini. Berkas dari OMR tidak disertakan di repo ini. Masing-masing milik pembuatnya, dengan lisensi yang tertulis di berkasnya.
+**Set bawaan** (`app/data/sets.json`) adalah rancangan orisinal untuk proyek ini. Berkas model dari OMR tidak disertakan di repo ini, hanya daftar nama dan nomornya (`app/data/omr.json`). Masing-masing milik pembuatnya, dengan lisensi yang tertulis di berkasnya.
 
 LEGO® adalah merek dagang LEGO Group, yang tidak mensponsori, mengesahkan, atau mendukung proyek ini. LDraw™ adalah merek dagang Estate of James Jessiman.

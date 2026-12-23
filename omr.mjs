@@ -3,6 +3,7 @@
 // It goes slowly on purpose and keeps what it fetched, so each thing is asked for once.
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
+import { searchSets } from './app/js/omrsearch.js';
 
 const WEEK = 7 * 24 * 3600e3;
 const plain = s => s.replace(/<[^>]*>/g, ' ').replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, c) => c[0] === '#' ? String.fromCodePoint(c[1] === 'x' ? parseInt(c.slice(2), 16) : +c.slice(1)) : { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }[c] ?? m).replace(/\s+/g, ' ').trim();
@@ -55,11 +56,7 @@ export class Omr {
     this.index = { sets: [...seen.values()], total, at: Date.now() }; await this.save('omr-index.json', this.index);
   }
   async save(name, data) { const f = join(this.dir, name); await mkdir(join(f, '..'), { recursive: true }); await writeFile(f + '.tmp', JSON.stringify(data)); await rename(f + '.tmp', f); }
-  search(q = '', theme = '', from = 0, n = 48) {
-    const w = q.toLowerCase().split(/\s+/).filter(Boolean), hit = this.index.sets.filter(s => (!theme || s.theme.split(' > ')[0] === theme) && w.every(x => `${s.number} ${s.name} ${s.theme} ${s.year}`.toLowerCase().includes(x)));
-    if (q) { const l = q.toLowerCase().trim(), r = s => s.number === l || s.number.split('-')[0] === l ? 0 : s.name.toLowerCase().includes(l) ? 1 : 2; hit.sort((a, b) => r(a) - r(b) || (b.year ?? 0) - (a.year ?? 0)); } else hit.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
-    return { found: hit.length, sets: hit.slice(from, from + n), themes: [...new Set(this.index.sets.map(s => s.theme.split(' > ')[0]).filter(Boolean))].sort() };
-  }
+  search(q, theme, from, n) { return searchSets(this.index.sets, q, theme, from, n); }
   async cached(name, make) { try { return JSON.parse(await readFile(join(this.dir, name), 'utf8')); } catch {} const d = await make(); await this.save(name, d); return d; }
   set(id) { return this.cached(`sets/${id}.json`, async () => { const r = parseSet(await this.get('/omr/sets/' + id)); if (!r.models.length) throw new Error('Set ini tidak punya berkas model'); return r; }); }
   model(id) { return this.cached(`models/${id}.v2.json`, async () => parseModel(await this.get('/webgl/omr/' + id, true))); }
