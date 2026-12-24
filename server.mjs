@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Omr } from './omr.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url)), APP = join(HERE, 'app');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
 
 export async function makeServer({ dir = join(HERE, '.cache'), base, gap } = {}) {
   const omr = new Omr({ dir, base, gap }); await omr.start();

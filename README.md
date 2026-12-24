@@ -1,3 +1,5 @@
+<img src="app/logo.svg" width="96" alt="Logo Bengkel Bata">
+
 # Bengkel Bata
 
 Simulator rakit bata 3D di browser. Isinya 7.651 bentuk part dari pustaka LDraw, sambungan yang menempel seperti aslinya, motor dan gir yang berputar, mode pose, 16 set dengan panduan langkah, dan pengambil set resmi dari [LDraw Official Model Repository](https://library.ldraw.org/omr) (OMR).
