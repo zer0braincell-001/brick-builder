@@ -8,7 +8,7 @@ Simulator rakit bata 3D di browser. Isinya 7.651 bentuk part dari pustaka LDraw,
 
 **Online di Vercel:** impor repo ini di vercel.com, lalu Deploy. Pengaturannya sudah ada di `vercel.json`. Set resmi bisa diimpor sekali klik, karena `api/omr.js` ikut jalan di sana dan meneruskan berkas model dari OMR.
 
-**Online di GitHub Pages:** Settings, Pages, branch `main`, folder `/ (root)`. Semuanya jalan, kecuali impor sekali klik: berkas set diunduh dulu lalu dimasukkan sendiri, karena situs OMR tidak mengizinkan situs lain membacanya langsung.
+**Online di GitHub Pages:** Settings, Pages, branch `main`, folder `/ (root)`. Impor set di sana lewat perantara di Vercel, alamatnya ada di `app/js/config.js`. Perantara dibutuhkan karena situs OMR tidak mengizinkan situs lain membaca berkasnya langsung.
 
 **Di komputer sendiri:** set resmi masuk dengan sekali klik. Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang perlu dipasang.
 
