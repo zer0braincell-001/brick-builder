@@ -591,8 +591,8 @@ $('file').addEventListener('change', async e => {
   const v = e.target.value; e.target.value = '';
   if (v === 'new') load('1 2 0 -4 0 1 0 0 0 1 0 0 0 1 3811.dat');
   else if (v === 'open') $('open').click();
-  else if (v === 'save') save('model.ldr', new Blob([W.toLDR('Bengkel Bata')], { type: 'text/plain' }));
-  else if (v === 'copy') copy(W.toLDR('Bengkel Bata'));
+  else if (v === 'save') save('model.ldr', new Blob([W.toLDR('Brick Builder')], { type: 'text/plain' }));
+  else if (v === 'copy') copy(W.toLDR('Brick Builder'));
   else if (v === 'shot') { const s = [...sel]; sel.clear(); outline(); hold.visible = false; render(); renderer.domElement.toBlob(b => save('model.png', b)); sel = new Set(s); outline(); draw(); }
 });
 // Files the person opens are kept in their own browser, as a personal shelf of sets.

@@ -294,7 +294,7 @@ export function allJoints() {
 // ---- LDraw text ----------------------------------------------------------
 const f = v => { const s = (+v.toFixed(4)).toString(); return s === '-0' ? '0' : s; };
 export function toLDR(name = 'Model', list = bricks.values()) {
-  const o = ['0 ' + name, '0 Name: model.ldr', '0 Author: Bengkel Bata', ''];
+  const o = ['0 ' + name, '0 Name: model.ldr', '0 Author: Brick Builder', ''];
   list = [...list]; let at = null; if (list.some(b => b.step)) list.sort((a, b) => (a.step ?? 1e6) - (b.step ?? 1e6)); else at = undefined;
   for (const b of list) { const e = b.m.elements; if (at !== undefined && at !== null && b.step !== at) o.push('0 STEP'); if (at !== undefined) at = b.step ?? 1e6; o.push(['1', b.col, f(e[12]), f(e[13]), f(e[14]), f(e[0]), f(e[4]), f(e[8]), f(e[1]), f(e[5]), f(e[9]), f(e[2]), f(e[6]), f(e[10]), b.part.id + '.dat'].join(' ')); }
   const own = new Set(), need = id => { if (custom.has(id) && !own.has(id)) { own.add(id); custom.get(id).uses.forEach(need); } }; for (const b of list) need(b.part.id);

@@ -1,6 +1,0 @@
-{
-  "name": "bengkel-bata-omr",
-  "main": "index.js",
-  "compatibility_date": "2026-10-01",
-  "vars": { "ALLOWED": "https://zer0braincell-001.github.io" }
-}

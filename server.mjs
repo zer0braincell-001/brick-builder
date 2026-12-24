@@ -33,5 +33,5 @@ export async function makeServer({ dir = join(HERE, '.cache'), base, gap } = {})
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = +process.env.PORT || 5178, { server } = await makeServer();
   server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `Port ${port} sedang dipakai. Coba: PORT=5180 npm start` : e.message); process.exit(1); });
-  server.listen(port, '127.0.0.1', () => console.log(`Bengkel Bata siap di http://localhost:${port}`));
+  server.listen(port, '127.0.0.1', () => console.log(`Brick Builder siap di http://localhost:${port}`));
 }

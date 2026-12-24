@@ -27,7 +27,7 @@ export class Omr {
   constructor({ base = 'https://library.ldraw.org', dir, gap = 900 }) { Object.assign(this, { base, dir, gap, index: { sets: [], total: 0, at: 0 }, busy: null, error: null, next: 0 }); }
   async get(path) {             // one request at a time, spaced out
     const wait = Math.max(0, this.next - Date.now()); this.next = Date.now() + wait + this.gap; if (wait) await new Promise(r => setTimeout(r, wait));
-    const r = await fetch(this.base + path, { headers: { 'user-agent': 'BengkelBata/1.0 (personal brick builder)' }, signal: AbortSignal.timeout(30000) });
+    const r = await fetch(this.base + path, { headers: { 'user-agent': 'BrickBuilder/1.0 (personal brick builder)' }, signal: AbortSignal.timeout(30000) });
     if (r.status === 429) this.next = Date.now() + 60000; if (!r.ok) throw new Error(`OMR menjawab ${r.status}`); return r.text();
   }
   async start() { try { this.index = JSON.parse(await readFile(join(this.dir, 'omr-index.json'), 'utf8')); } catch {} }

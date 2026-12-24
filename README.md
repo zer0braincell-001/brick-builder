@@ -1,20 +1,14 @@
-<img src="app/logo.svg" width="96" alt="Logo Bengkel Bata">
+<img src="app/logo.svg" width="96" alt="Logo Brick Builder">
 
-# Bengkel Bata
+# Brick Builder
 
 Simulator rakit bata 3D di browser. Isinya 7.651 bentuk part dari pustaka LDraw, sambungan yang menempel seperti aslinya, motor dan gir yang berputar, mode pose, 16 set dengan panduan langkah, dan pengambil set resmi dari [LDraw Official Model Repository](https://library.ldraw.org/omr) (OMR).
 
 ## Menjalankan
 
-**Online:** nyalakan GitHub Pages (Settings, Pages, branch `main`, folder `/ (root)`). Aplikasinya langsung jalan tanpa server. Set resmi bisa dicari dan dilihat di sana. Tanpa perantara, berkasnya diunduh dulu lalu dimasukkan sendiri, karena situs OMR tidak mengizinkan situs lain membacanya langsung. Untuk impor sekali klik, lihat bagian berikut.
+**Online di Vercel:** impor repo ini di vercel.com, lalu Deploy. Pengaturannya sudah ada di `vercel.json`. Set resmi bisa diimpor sekali klik, karena `api/omr.js` ikut jalan di sana dan meneruskan berkas model dari OMR.
 
-### Impor sekali klik di versi online
-
-Folder `worker/` berisi perantara kecil untuk Cloudflare Workers. Ia hanya meneruskan berkas model dari OMR.
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/zer0braincell-001/brick-builder/tree/main/worker)
-
-Setelah jadi, isi alamatnya di `app/js/config.js`. Kalau situsnya pindah alamat, ubah `ALLOWED` di `worker/wrangler.jsonc`.
+**Online di GitHub Pages:** Settings, Pages, branch `main`, folder `/ (root)`. Semuanya jalan, kecuali impor sekali klik: berkas set diunduh dulu lalu dimasukkan sendiri, karena situs OMR tidak mengizinkan situs lain membacanya langsung.
 
 **Di komputer sendiri:** set resmi masuk dengan sekali klik. Butuh [Node.js](https://nodejs.org) 18 atau lebih baru. Tidak ada paket yang perlu dipasang.
 

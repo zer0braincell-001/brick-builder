@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "app",
+  "rewrites": [{ "source": "/api/omr/file/:id/:name", "destination": "/api/omr?id=:id&name=:name" }],
+  "headers": [{ "source": "/data/s:n(\\d{3}).json", "headers": [{ "key": "cache-control", "value": "public, max-age=31536000, immutable" }] }]
+}

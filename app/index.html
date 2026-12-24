@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bengkel Bata</title>
+<title>Brick Builder</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="logo-180.png"><meta name="theme-color" content="#ffcf00">
-<meta name="claude:search" content="Bengkel Bata is a 3D brick-building simulator in the browser, similar to BrickLink Studio or LeoCAD. Pick from 6,836 real brick shapes, snap them together stud by stud, rotate, recolour, move and undo, then save or open LDraw .ldr files. White workspace, bright yellow toolbar, searchable part list on the left.">
+<meta name="claude:search" content="Brick Builder is a 3D brick-building simulator in the browser, similar to BrickLink Studio or LeoCAD. Pick from 7,651 real brick shapes, snap them together stud by stud, rotate, recolour, move and undo, then save or open LDraw .ldr files. White workspace, bright yellow toolbar, searchable part list on the left.">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/controls/OrbitControls.js":"./vendor/OrbitControls.js","three/addons/controls/TransformControls.js":"./vendor/TransformControls.js","three/addons/environments/RoomEnvironment.js":"./vendor/RoomEnvironment.js","three-mesh-bvh":"./vendor/three-mesh-bvh.js"}}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
 <style>
@@ -29,7 +29,7 @@ claude-header{--claude-color:#141414;--claude-background:transparent;flex:none}
 </style>
 <header>
 <button id="drawer" aria-label="Buka atau tutup daftar part" aria-pressed="false">Part</button>
-<h1><svg viewBox="9 6 46 53" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M14 13v-3.5a1.5 1.5 0 0 1 1.5 -1.5h7a1.5 1.5 0 0 1 1.5 1.5v3.5zM28.5 13v-3.5a1.5 1.5 0 0 1 1.5 -1.5h7a1.5 1.5 0 0 1 1.5 1.5v3.5zM13 13H38.5a10.5 10.5 0 0 1 10.5 10.5V23.5a10.5 10.5 0 0 1 -10.5 10.5H13a2 2 0 0 1 -2 -2V15a2 2 0 0 1 2 -2zM13 34H41.5a11.5 11.5 0 0 1 11.5 11.5V45.5a11.5 11.5 0 0 1 -11.5 11.5H13a2 2 0 0 1 -2 -2V36a2 2 0 0 1 2 -2zM27.5 23.5a5.5 5.5 0 1 0 11.0 0a5.5 5.5 0 1 0 -11.0 0zM31.4 38.0h5.2v4.9h4.9v5.2h-4.9v4.9h-5.2v-4.9h-4.9v-5.2h4.9z"/></svg>Bengkel Bata</h1>
+<h1><svg viewBox="9 6 46 53" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M14 13v-3.5a1.5 1.5 0 0 1 1.5 -1.5h7a1.5 1.5 0 0 1 1.5 1.5v3.5zM28.5 13v-3.5a1.5 1.5 0 0 1 1.5 -1.5h7a1.5 1.5 0 0 1 1.5 1.5v3.5zM13 13H38.5a10.5 10.5 0 0 1 10.5 10.5V23.5a10.5 10.5 0 0 1 -10.5 10.5H13a2 2 0 0 1 -2 -2V15a2 2 0 0 1 2 -2zM13 34H41.5a11.5 11.5 0 0 1 11.5 11.5V45.5a11.5 11.5 0 0 1 -11.5 11.5H13a2 2 0 0 1 -2 -2V36a2 2 0 0 1 2 -2zM27.5 23.5a5.5 5.5 0 1 0 11.0 0a5.5 5.5 0 1 0 -11.0 0zM31.4 38.0h5.2v4.9h4.9v5.2h-4.9v4.9h-5.2v-4.9h-4.9v-5.2h4.9z"/></svg>Brick Builder</h1>
 <button id="sets">Set</button><button id="guideBtn" title="Panduan langkah demi langkah untuk model ini">Panduan</button><button id="poseBtn" aria-pressed="false" title="P">Pose</button>
 <button id="undo" title="Ctrl+Z" disabled>Urungkan</button><button id="redo" title="Ctrl+Y" disabled>Ulangi</button>
 <button id="paint" aria-pressed="false" title="B">Cat</button>
